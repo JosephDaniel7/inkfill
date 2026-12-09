@@ -63,9 +63,9 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		this.status.setBusy('generating');
 		const started = performance.now();
 		try {
-			const raw = await this.backend.complete(request, controller.signal);
+			const completion = await this.backend.complete(request, controller.signal);
 			this.status.setReady(Math.round(performance.now() - started));
-			const text = postprocess(raw, suffix, document.languageId);
+			const text = postprocess(completion.text, suffix, document.languageId);
 			if (token.isCancellationRequested || text === '') {
 				return undefined;
 			}

@@ -1,0 +1,55 @@
+// Backend de OpenRouter: el cliente de chat genérico con la lista de modelos de respaldo,
+// los encabezados de atribución y la detección del rechazo por política de datos.
+// Sin dependencias: solo fetch nativo. No importa vscode.
+
+import { kindFromStatus, OpenAICompatibleBackend } from './openaiCompatible';
+import type { CloudErrorKind } from './openaiCompatible';
+import type { CompletionRequest } from './types';
+
+/** URL base de la API de OpenRouter. */
+export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+/** Configuración de privacidad de la cuenta, donde se permiten los proveedores que guardan datos. */
+export const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/settings/privacy';
+
+/**
+ * Modelos gratuitos por defecto, revisados el 2026-12-09. Deben coincidir con el valor por
+ * defecto de inkfill.cloud.models en package.json. El último elige un modelo gratuito disponible.
+ */
+export const DEFAULT_CLOUD_MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'openrouter/free'];
+
+/** Encabezados opcionales que identifican a Inkfill en OpenRouter. No llevan datos del usuario. */
+const ATTRIBUTION_HEADERS = {
+	'HTTP-Referer': 'https://github.com/JosephDaniel7/inkfill',
+	'X-OpenRouter-Title': 'Inkfill',
+};
+
+export interface OpenRouterOptions {
+	/** Modelos en orden de preferencia (ajuste inkfill.cloud.models). */
+	models: () => string[];
+	/** Lee la key de SecretStorage; undefined si no hay. */
+	getApiKey: () => Promise<string | undefined>;
+	timeoutMs?: number;
+	fetchFn?: typeof fetch;
+}
+
+export class OpenRouterBackend extends OpenAICompatibleBackend {
+	constructor(options: OpenRouterOptions) {
+		super({ id: 'openrouter', baseUrl: OPENROUTER_BASE_URL, headers: ATTRIBUTION_HEADERS, ...options });
+	}
+
+	/** OpenRouter recibe la lista entera en `models`: si un modelo falla, prueba el siguiente. */
+	protected override requestBody(req: CompletionRequest, models: string[]): Record<string, unknown> {
+		const body = super.requestBody(req, models);
+		delete body.model;
+		body.models = models;
+		return body;
+	}
+
+	/** Reconoce el rechazo por la configuración de privacidad de la cuenta. */
+	protected override classify(status: number, message: string): CloudErrorKind {
+		if ((status === 404 || status === 503) && /data policy/i.test(message)) {
+			return 'data-policy';
+		}
+		return kindFromStatus(status);
+	}
+}

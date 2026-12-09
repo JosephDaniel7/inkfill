@@ -1,7 +1,7 @@
 // Backend local: Ollama con FIM nativo (POST /api/generate con prompt + suffix).
 // Sin dependencias: solo fetch nativo. No importa vscode.
 
-import type { Backend, CompletionRequest } from './types';
+import type { Backend, Completion, CompletionRequest } from './types';
 
 /** Dirección local de Ollama (por ahora, fija). */
 export const OLLAMA_ENDPOINT = 'http://localhost:11434';
@@ -50,7 +50,7 @@ export class OllamaBackend implements Backend {
 	}
 
 	/** Pide la sugerencia: prompt = código antes del cursor, suffix = código después. */
-	async complete(req: CompletionRequest, signal: AbortSignal): Promise<string> {
+	async complete(req: CompletionRequest, signal: AbortSignal): Promise<Completion> {
 		const options: Record<string, unknown> = {
 			temperature: 0,
 			num_predict: req.maxTokens,
@@ -70,7 +70,7 @@ export class OllamaBackend implements Backend {
 		if (typeof data.response !== 'string') {
 			throw new OllamaError('bad-response', 'Ollama response has no text');
 		}
-		return data.response;
+		return { text: data.response, model: OLLAMA_MODEL };
 	}
 
 	/** POST /api/generate. Convierte los fallos en OllamaError; una cancelación se propaga tal cual. */

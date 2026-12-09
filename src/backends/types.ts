@@ -14,11 +14,18 @@ export interface CompletionRequest {
 	stop: string[];
 }
 
+/** Lo que devuelve un backend: el texto sugerido y el modelo que lo generó. */
+export interface Completion {
+	text: string;
+	/** Modelo que respondió; en la nube puede ser uno de respaldo. */
+	model: string;
+}
+
 /** Un backend sabe completar código. Todo acceso a la red vive en src/backends/. */
 export interface Backend {
 	/** Identificador, por ejemplo "ollama". */
 	readonly id: string;
 	readonly kind: 'local' | 'cloud';
 	isAvailable(signal: AbortSignal): Promise<boolean>;
-	complete(req: CompletionRequest, signal: AbortSignal): Promise<string>;
+	complete(req: CompletionRequest, signal: AbortSignal): Promise<Completion>;
 }
