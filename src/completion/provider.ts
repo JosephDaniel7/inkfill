@@ -2,19 +2,24 @@
 
 import * as vscode from 'vscode';
 import type { Backend, CompletionRequest } from '../backends/types';
+import type { InkfillStatusBar } from '../ui/statusBar';
 import { computeStop } from './stop';
+import { postprocess } from './postprocess';
+import {
+	clampPrefix, clampSetting, clampSuffix, lineWindow,
+	LINES_AFTER, LINES_BEFORE, MAX_PREFIX_CHARS, MAX_SUFFIX_CHARS,
+} from './context';
 
 /** Máximo de tokens por sugerencia (PLAN.md §4.1: entre 64 y 128). */
 const MAX_TOKENS = 64;
-/** Provisional hasta el paso 6: ventana fija de líneas; luego sale de los ajustes y lleva tope de caracteres. */
-const LINES_BEFORE = 150;
-const LINES_AFTER = 50;
 
 export class InkfillCompletionProvider implements vscode.InlineCompletionItemProvider {
 	private readonly backend: Backend;
+	private readonly status: InkfillStatusBar;
 
-	constructor(backend: Backend) {
+	constructor(backend: Backend, status: InkfillStatusBar) {
 		this.backend = backend;
+		this.status = status;
 	}
 
 	async provideInlineCompletionItems(
@@ -28,12 +33,24 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 			return undefined;
 		}
 
-		// Código antes y después del cursor, dentro de la ventana de líneas.
-		const startLine = Math.max(0, position.line - LINES_BEFORE);
-		const endLine = Math.min(document.lineCount - 1, position.line + LINES_AFTER);
-		const suffix = document.getText(new vscode.Range(position, document.lineAt(endLine).range.end));
+		// Ventana de contexto: ajustes inkfill.context.* más el tope interno de caracteres.
+		const config = vscode.workspace.getConfiguration('inkfill.context', document);
+		const { startLine, endLine } = lineWindow(
+			position.line,
+			document.lineCount,
+			clampSetting(config.get('linesBefore'), LINES_BEFORE),
+			clampSetting(config.get('linesAfter'), LINES_AFTER),
+		);
+		const prefix = clampPrefix(
+			document.getText(new vscode.Range(startLine, 0, position.line, position.character)),
+			MAX_PREFIX_CHARS,
+		);
+		const suffix = clampSuffix(
+			document.getText(new vscode.Range(position, document.lineAt(endLine).range.end)),
+			MAX_SUFFIX_CHARS,
+		);
 		const request: CompletionRequest = {
-			prefix: document.getText(new vscode.Range(startLine, 0, position.line, position.character)),
+			prefix,
 			suffix,
 			languageId: document.languageId,
 			maxTokens: MAX_TOKENS,
@@ -43,20 +60,23 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		// Cancelación: si VS Code cancela (por ejemplo, porque sigues escribiendo), se aborta la petición.
 		const controller = new AbortController();
 		const subscription = token.onCancellationRequested(() => controller.abort());
+		this.status.setBusy('generating');
 		const started = performance.now();
 		try {
-			const text = await this.backend.complete(request, controller.signal);
-			// Provisional hasta el paso 7 (barra de estado): el tiempo va a la consola de depuración.
-			console.log(`[inkfill] suggestion in ${Math.round(performance.now() - started)} ms`);
-			if (token.isCancellationRequested || text.trim() === '') {
+			const raw = await this.backend.complete(request, controller.signal);
+			this.status.setReady(Math.round(performance.now() - started));
+			const text = postprocess(raw, suffix, document.languageId);
+			if (token.isCancellationRequested || text === '') {
 				return undefined;
 			}
 			return [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))];
 		} catch (err) {
 			if (controller.signal.aborted) {
+				this.status.setReady();
 				return undefined; // Una cancelación no es un error.
 			}
-			// Provisional hasta el paso 7: el error va a la consola de depuración (sin código del usuario).
+			// La barra muestra la causa; el detalle va al registro del Extension Host (sin código del usuario).
+			this.status.setError(err);
 			console.error('[inkfill] suggestion failed:', err);
 			return undefined;
 		} finally {

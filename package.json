@@ -14,6 +14,25 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "configuration": {
+      "title": "Inkfill",
+      "properties": {
+        "inkfill.context.linesBefore": {
+          "type": "integer",
+          "default": 150,
+          "minimum": 10,
+          "maximum": 1000,
+          "description": "Lines before the cursor sent to the model."
+        },
+        "inkfill.context.linesAfter": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "Lines after the cursor sent to the model."
+        }
+      }
+    },
     "keybindings": [
       {
         "command": "editor.action.inlineSuggest.trigger",
