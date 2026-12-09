@@ -9,13 +9,16 @@
   "categories": [
     "Other"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./dist/extension.js",
   "contributes": {
-    "commands": [
+    "keybindings": [
       {
-        "command": "inkfill.helloWorld",
-        "title": "Hello World"
+        "command": "editor.action.inlineSuggest.trigger",
+        "key": "alt+\\",
+        "when": "editorTextFocus && !editorReadonly"
       }
     ]
   },
@@ -27,7 +30,9 @@
     "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
     "package": "npm run check-types && npm run lint && node esbuild.js --production",
     "check-types": "tsc --noEmit",
-    "lint": "eslint src"
+    "lint": "eslint src",
+    "compile-tests": "tsc -p . --outDir out",
+    "test": "npm run compile-tests && node --enable-source-maps --test \"out/test/**/*.test.js\""
   },
   "devDependencies": {
     "@types/vscode": "^1.146.0",

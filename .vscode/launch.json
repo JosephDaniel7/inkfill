@@ -10,7 +10,9 @@
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}"
+				"--extensionDevelopmentPath=${workspaceFolder}",
+				"--disable-extension=github.copilot-chat",
+				"--disable-extension=github.copilot"
 			],
 			"outFiles": [
 				"${workspaceFolder}/dist/**/*.js"
