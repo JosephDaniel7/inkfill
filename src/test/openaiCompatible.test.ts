@@ -113,6 +113,27 @@ test('una respuesta sin texto o que no es JSON es bad-response', async () => {
 	await rejectsWith(run(notJson.fn), 'bad-response');
 });
 
+test('sin texto, el error dice el modelo, el motivo de fin y los tokens, sin contenido', async () => {
+	const body = {
+		model: 'vendor/thinker:free',
+		choices: [{ message: { content: null, reasoning: 'secreto' }, finish_reason: 'length' }],
+		usage: { completion_tokens: 64, completion_tokens_details: { reasoning_tokens: 64 } },
+	};
+	const err = await rejectsWith(run(fakeFetch(() => json(200, body)).fn), 'bad-response');
+	assert.equal(
+		err.message,
+		'Response has no text (model: vendor/thinker:free, finish_reason: length, output tokens: 64, reasoning tokens: 64)',
+	);
+	assert.equal(err.message.includes('secreto'), false);
+});
+
+test('un texto vacío por agotar el máximo es un fallo; vacío con stop, no', async () => {
+	const empty = (finish: string) =>
+		fakeFetch(() => json(200, { model: 'model-a', choices: [{ message: { content: '' }, finish_reason: finish }] }));
+	await rejectsWith(run(empty('length').fn), 'bad-response');
+	assert.deepEqual(await run(empty('stop').fn), { text: '', model: 'model-a' });
+});
+
 test('sin conexión es unreachable; si se supera el tiempo máximo, timeout', async () => {
 	await rejectsWith(run(fakeFetch(() => Promise.reject(new TypeError('fetch failed'))).fn), 'unreachable');
 	await rejectsWith(run(hangingFetch().fn, 20), 'timeout');

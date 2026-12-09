@@ -17,6 +17,33 @@
     "configuration": {
       "title": "Inkfill",
       "properties": {
+        "inkfill.mode": {
+          "type": "string",
+          "enum": [
+            "local",
+            "cloud"
+          ],
+          "enumDescriptions": [
+            "Suggestions from Ollama on this machine. Nothing leaves your computer.",
+            "Suggestions from OpenRouter. Sends the code around the cursor; if the cloud fails, Local answers."
+          ],
+          "default": "local",
+          "scope": "application",
+          "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the OpenRouter key."
+        },
+        "inkfill.cloud.models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+          ],
+          "scope": "application",
+          "description": "OpenRouter models, in order of preference: if one fails, OpenRouter tries the next. Keep only free models (such as those ending in :free): a paid model would be charged to your account."
+        },
         "inkfill.context.linesBefore": {
           "type": "integer",
           "default": 150,
@@ -39,7 +66,56 @@
         "key": "alt+\\",
         "when": "editorTextFocus && !editorReadonly"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "inkfill.setApiKey",
+        "title": "Set OpenRouter API Key",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.toggleLocalOnly",
+        "title": "Toggle Local Only for This Project",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.showMenu",
+        "title": "Show Menu",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.toggleMode",
+        "title": "Switch Between Local and Cloud",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.removeApiKey",
+        "title": "Remove OpenRouter API Key",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.dev.simulateQuotaExhausted",
+        "title": "Simulate Cloud Quota Exhausted",
+        "category": "Inkfill (dev)"
+      },
+      {
+        "command": "inkfill.dev.resetPrivacyNotice",
+        "title": "Reset Privacy Notice",
+        "category": "Inkfill (dev)"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "inkfill.dev.simulateQuotaExhausted",
+          "when": "inkfill.dev"
+        },
+        {
+          "command": "inkfill.dev.resetPrivacyNotice",
+          "when": "inkfill.dev"
+        }
+      ]
+    }
   },
   "scripts": {
     "vscode:prepublish": "npm run package",

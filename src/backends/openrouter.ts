@@ -12,10 +12,27 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/settings/privacy';
 
 /**
- * Modelos gratuitos por defecto, revisados el 2026-12-09. Deben coincidir con el valor por
- * defecto de inkfill.cloud.models en package.json. El último elige un modelo gratuito disponible.
+ * Modelos gratuitos por defecto, probados el 2026-12-09: con el razonamiento apagado respondieron
+ * en menos de 2 s. Deben coincidir con el valor por defecto de inkfill.cloud.models en package.json.
+ * No se incluye openrouter/free: elige al azar y puede caer en un modelo lento.
  */
-export const DEFAULT_CLOUD_MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'openrouter/free'];
+export const DEFAULT_CLOUD_MODELS = [
+	'nvidia/nemotron-3.5-lightning:free',
+	'nvidia/nemotron-3.5-super-vl:free',
+	'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+];
+
+/**
+ * Lista de modelos a partir del ajuste inkfill.cloud.models: solo textos no vacíos y sin repetir.
+ * Si no queda ninguno, usa la lista por defecto.
+ */
+export function cleanModelList(value: unknown): string[] {
+	const models = Array.isArray(value)
+		? value.filter((model): model is string => typeof model === 'string').map((model) => model.trim())
+		: [];
+	const unique = [...new Set(models.filter((model) => model !== ''))];
+	return unique.length > 0 ? unique : [...DEFAULT_CLOUD_MODELS];
+}
 
 /** Encabezados opcionales que identifican a Inkfill en OpenRouter. No llevan datos del usuario. */
 const ATTRIBUTION_HEADERS = {
@@ -37,11 +54,16 @@ export class OpenRouterBackend extends OpenAICompatibleBackend {
 		super({ id: 'openrouter', baseUrl: OPENROUTER_BASE_URL, headers: ATTRIBUTION_HEADERS, ...options });
 	}
 
-	/** OpenRouter recibe la lista entera en `models`: si un modelo falla, prueba el siguiente. */
+	/**
+	 * OpenRouter recibe la lista entera en `models`: si un modelo falla, prueba el siguiente.
+	 * Además se desactiva el razonamiento: con el máximo de tokens de una sugerencia, un modelo que
+	 * piensa antes de responder lo gasta entero pensando y devuelve una respuesta vacía.
+	 */
 	protected override requestBody(req: CompletionRequest, models: string[]): Record<string, unknown> {
 		const body = super.requestBody(req, models);
 		delete body.model;
 		body.models = models;
+		body.reasoning = { effort: 'none' };
 		return body;
 	}
 

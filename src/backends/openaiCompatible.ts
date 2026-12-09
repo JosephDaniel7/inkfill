@@ -4,8 +4,11 @@
 
 import type { Backend, Completion, CompletionRequest } from './types';
 
-/** Tiempo máximo de una petición a la nube; al superarlo, se pasa a Local. */
-export const CLOUD_TIMEOUT_MS = 8000;
+/**
+ * Tiempo máximo de una petición a la nube; al superarlo, se pasa a Local.
+ * Es corto a propósito: una sugerencia que tarda más ya no ayuda.
+ */
+export const CLOUD_TIMEOUT_MS = 5000;
 /** Pausa tras un 429 cuando el servicio no dice cuándo reintentar. */
 export const DEFAULT_RETRY_MS = 60_000;
 
@@ -109,7 +112,8 @@ export interface OpenAICompatibleOptions {
 interface ChatResponse {
 	model?: unknown;
 	error?: BodyError;
-	choices?: { message?: { content?: unknown }; error?: BodyError }[];
+	choices?: { message?: { content?: unknown }; finish_reason?: unknown; error?: BodyError }[];
+	usage?: { completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
 }
 
 interface BodyError {
@@ -179,11 +183,15 @@ export class OpenAICompatibleBackend implements Backend {
 			const message = typeof bodyError.message === 'string' ? bodyError.message.slice(0, 160) : '';
 			throw this.httpError(Number(bodyError.code) || 500, message, res.headers);
 		}
-		const text = data.choices?.[0]?.message?.content;
-		if (typeof text !== 'string') {
-			throw new CloudError('bad-response', 'Response has no text');
+		const choice = data.choices?.[0];
+		const text = choice?.message?.content;
+		const model = typeof data.model === 'string' ? data.model : models[0];
+		// Sin texto, o vacío porque se acabó el máximo de tokens (por ejemplo, razonando): es un fallo,
+		// así que responde Local. El mensaje da el modelo, el motivo y los tokens, nunca contenido.
+		if (typeof text !== 'string' || (text === '' && choice?.finish_reason === 'length')) {
+			throw new CloudError('bad-response', `Response has no text (${describeEmpty(model, data)})`);
 		}
-		return { text, model: typeof data.model === 'string' ? data.model : models[0] };
+		return { text, model };
 	}
 
 	/** Cuerpo de la petición. OpenRouter lo cambia para enviar la lista de modelos. */
@@ -228,6 +236,19 @@ function failure(
 		return new CloudError('timeout', `No response in ${timeoutMs} ms`);
 	}
 	return otherwise;
+}
+
+/** Datos para diagnosticar una respuesta sin texto: modelo, motivo de fin y tokens. Nunca contenido. */
+function describeEmpty(model: string, data: ChatResponse): string {
+	const finish = data.choices?.[0]?.finish_reason;
+	const output = data.usage?.completion_tokens;
+	const reasoning = data.usage?.completion_tokens_details?.reasoning_tokens;
+	return [
+		`model: ${model.slice(0, 80)}`,
+		`finish_reason: ${typeof finish === 'string' ? finish.slice(0, 20) : 'none'}`,
+		`output tokens: ${typeof output === 'number' ? output : '?'}`,
+		`reasoning tokens: ${typeof reasoning === 'number' ? reasoning : '?'}`,
+	].join(', ');
 }
 
 /** Mensaje del cuerpo de error, recortado. Nunca se lee `metadata`, que puede traer el código enviado. */
