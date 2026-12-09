@@ -24,7 +24,7 @@ test('una sola línea vacía no corta', () => {
 	assert.equal(postprocess('a();\n\nb();', '', 'typescript'), 'a();\n\nb();');
 });
 
-test('quita el resto de la línea que el modelo repite (ejemplo de PLAN.md)', () => {
+test('quita el resto de la línea que el modelo repite', () => {
 	assert.equal(postprocess('a, b);', ');', 'typescript'), 'a, b');
 });
 

@@ -3,7 +3,7 @@
 
 import type { Backend, CompletionRequest } from './types';
 
-/** Dirección de Ollama dentro de WSL (fija en F1). */
+/** Dirección local de Ollama (por ahora, fija). */
 export const OLLAMA_ENDPOINT = 'http://localhost:11434';
 /** Variante base de Qwen2.5-Coder (no instruct): su plantilla arma el FIM. */
 export const OLLAMA_MODEL = 'qwen2.5-coder:1.5b-base-q8_0';

@@ -1,6 +1,6 @@
 // Ventana de contexto alrededor del cursor: respeta los ajustes inkfill.context.* y un tope de caracteres. Funciones puras: sin vscode.
 
-/** Límites de los ajustes inkfill.context.* (PLAN.md §7). */
+/** Límites de los ajustes inkfill.context.*: deben coincidir con los de package.json. */
 export const LINES_BEFORE = { default: 150, min: 10, max: 1000 };
 export const LINES_AFTER = { default: 50, min: 0, max: 500 };
 /** Tope interno de caracteres: cabe en num_ctx 4096 con margen y protege de archivos minificados. */

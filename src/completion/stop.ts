@@ -1,4 +1,4 @@
-// Corte dinámico (PLAN.md §4.1): la generación se detiene al llegar a la primera línea
+// Corte dinámico: la generación se detiene al llegar a la primera línea
 // no vacía que sigue a la línea del cursor, con su sangría exacta. Función pura: sin vscode.
 
 /**

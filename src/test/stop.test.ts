@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { computeStop } from '../completion/stop';
 
-test('usa la primera línea no vacía después del cursor (ejemplo de PLAN.md)', () => {
+test('usa la primera línea no vacía después del cursor', () => {
 	assert.deepEqual(computeStop('\n}'), ['\n}']);
 });
 

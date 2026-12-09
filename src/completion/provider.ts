@@ -1,4 +1,4 @@
-// Proveedor de sugerencias en línea (el texto en gris). En F1 solo responde al disparo manual (Alt+\).
+// Proveedor de sugerencias en línea (el texto en gris). Por ahora solo responde al disparo manual (Alt+\).
 
 import * as vscode from 'vscode';
 import type { Backend, CompletionRequest } from '../backends/types';
@@ -10,7 +10,7 @@ import {
 	LINES_AFTER, LINES_BEFORE, MAX_PREFIX_CHARS, MAX_SUFFIX_CHARS,
 } from './context';
 
-/** Máximo de tokens por sugerencia (PLAN.md §4.1: entre 64 y 128). */
+/** Máximo de tokens por sugerencia: alcanza para una o pocas líneas sin alargar la espera. */
 const MAX_TOKENS = 64;
 
 export class InkfillCompletionProvider implements vscode.InlineCompletionItemProvider {
@@ -28,7 +28,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		context: vscode.InlineCompletionContext,
 		token: vscode.CancellationToken,
 	): Promise<vscode.InlineCompletionItem[] | undefined> {
-		// Solo disparo manual (Alt+\). El automático llega en F3.
+		// Solo disparo manual (Alt+\). El disparo automático llegará más adelante.
 		if (context.triggerKind !== vscode.InlineCompletionTriggerKind.Invoke || token.isCancellationRequested) {
 			return undefined;
 		}

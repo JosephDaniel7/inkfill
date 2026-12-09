@@ -1,5 +1,5 @@
-// Ítem mínimo de la barra de estado (PLAN.md §3.2): cargando, listo (con el tiempo de la última
-// sugerencia en el tooltip) y error. El switch y el menú completos llegan en F2.
+// Ítem mínimo de la barra de estado: cargando, listo (con el tiempo de la última
+// sugerencia en el tooltip) y error. El cambio Local/Nube y el menú llegarán más adelante.
 
 import * as vscode from 'vscode';
 import { OLLAMA_ENDPOINT, OLLAMA_MODEL, OllamaError } from '../backends/ollama';
@@ -48,7 +48,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 	}
 }
 
-/** Texto del ítem: modo y tamaño del modelo fijo de F1. */
+/** Texto del ítem: modo y tamaño del modelo (por ahora, fijo). */
 function label(): string {
 	return vscode.l10n.t('Local · {0}', '1.5B');
 }

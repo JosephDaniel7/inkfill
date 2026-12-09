@@ -1,5 +1,5 @@
-// Post-procesado básico de la respuesta del modelo (PLAN.md §5.2). Función pura: sin vscode.
-// Se comparte con el modo nube (F2), donde los modelos de chat a veces envuelven el código en bloques.
+// Post-procesado básico de la respuesta del modelo. Función pura: sin vscode.
+// Servirá también para el modo nube, donde los modelos de chat a veces envuelven el código en bloques.
 
 /** Línea que abre o cierra un bloque de código: tres comillas invertidas, con o sin sangría. */
 const FENCE = /^\s*```/;
