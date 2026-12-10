@@ -49,3 +49,17 @@ test('devuelve vacío si no queda nada útil', () => {
 	assert.equal(postprocess('   \n  ', '\n}', 'typescript'), '');
 	assert.equal(postprocess('\n}', '\n}', 'typescript'), '');
 });
+
+test('si se acabó el máximo de tokens, quita la última línea, que quedó a medias', () => {
+	const cut = 'for (let j = 2; j < i; j++) {\n    if (i % j ===';
+	assert.equal(postprocess(cut, '', 'typescript', true), 'for (let j = 2; j < i; j++) {');
+});
+
+test('el corte por el máximo se trata igual dentro o después de un bloque de código', () => {
+	assert.equal(postprocess('```ts\nreturn a;\nconst b =', '', 'typescript', true), 'return a;');
+	assert.equal(postprocess('```ts\nreturn a + b;\n```\nThis adds', '\n}', 'typescript', true), 'return a + b;');
+});
+
+test('una sola línea cortada por el máximo se deja: es mejor que no sugerir nada', () => {
+	assert.equal(postprocess('const total = price *', '', 'typescript', true), 'const total = price *');
+});

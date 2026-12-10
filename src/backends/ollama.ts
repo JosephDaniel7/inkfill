@@ -25,6 +25,12 @@ export class OllamaError extends Error {
 	}
 }
 
+/** Lo que se lee de la respuesta de /api/generate; todo es opcional porque viene de fuera. */
+interface GenerateResponse {
+	response?: unknown;
+	done_reason?: unknown;
+}
+
 export class OllamaBackend implements Backend {
 	readonly id = 'ollama';
 	readonly kind = 'local';
@@ -70,11 +76,16 @@ export class OllamaBackend implements Backend {
 		if (typeof data.response !== 'string') {
 			throw new OllamaError('bad-response', 'Ollama response has no text');
 		}
-		return { text: data.response, model: OLLAMA_MODEL };
+		const completion: Completion = { text: data.response, model: OLLAMA_MODEL };
+		// done_reason "length": se acabó num_predict antes de terminar.
+		if (data.done_reason === 'length') {
+			completion.truncated = true;
+		}
+		return completion;
 	}
 
 	/** POST /api/generate. Convierte los fallos en OllamaError; una cancelación se propaga tal cual. */
-	private async post(body: object, signal: AbortSignal): Promise<{ response?: unknown }> {
+	private async post(body: object, signal: AbortSignal): Promise<GenerateResponse> {
 		let res: Response;
 		try {
 			res = await fetch(`${OLLAMA_ENDPOINT}/api/generate`, {
@@ -96,7 +107,7 @@ export class OllamaBackend implements Backend {
 			throw new OllamaError('http', `HTTP ${res.status}`);
 		}
 		try {
-			return (await res.json()) as { response?: unknown };
+			return (await res.json()) as GenerateResponse;
 		} catch (err) {
 			if (signal.aborted) {
 				throw err;

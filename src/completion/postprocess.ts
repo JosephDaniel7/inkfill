@@ -1,5 +1,5 @@
 // Post-procesado básico de la respuesta del modelo. Función pura: sin vscode.
-// Servirá también para el modo nube, donde los modelos de chat a veces envuelven el código en bloques.
+// También se usa en el modo nube, donde los modelos de chat a veces envuelven el código en bloques.
 
 /** Línea que abre o cierra un bloque de código: tres comillas invertidas, con o sin sangría. */
 const FENCE = /^\s*```/;
@@ -9,12 +9,24 @@ const FENCE = /^\s*```/;
  * @param completion texto que devolvió el modelo
  * @param suffix código después del cursor
  * @param languageId lenguaje del documento; en Markdown los bloques de código son contenido
+ * @param truncated el modelo se detuvo por el máximo de tokens
  */
-export function postprocess(completion: string, suffix: string, languageId: string): string {
-	let text = languageId === 'markdown' ? completion : extractCodeBlock(completion);
+export function postprocess(completion: string, suffix: string, languageId: string, truncated = false): string {
+	let text = truncated ? dropLastLine(completion) : completion;
+	text = languageId === 'markdown' ? text : extractCodeBlock(text);
 	text = cutAtDoubleBlankLine(text).trimEnd();
 	text = removeSuffixOverlap(text, suffix).trimEnd();
 	return text.trim() === '' ? '' : text;
+}
+
+/**
+ * Quita la última línea, que quedó a medias al acabarse el máximo de tokens.
+ * Va antes de buscar el bloque de código, porque el corte puede caer dentro o fuera de él.
+ * Si todo es una sola línea, se deja: es mejor que no sugerir nada.
+ */
+function dropLastLine(text: string): string {
+	const lastBreak = text.lastIndexOf('\n');
+	return lastBreak === -1 ? text : text.slice(0, lastBreak);
 }
 
 /** Si hay un bloque de código, se queda solo con su contenido (sin el texto de antes ni de después). */

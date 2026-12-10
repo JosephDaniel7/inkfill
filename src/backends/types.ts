@@ -19,6 +19,8 @@ export interface Completion {
 	text: string;
 	/** Modelo que respondió; en la nube puede ser uno de respaldo. */
 	model: string;
+	/** true si el modelo se detuvo por el máximo de tokens: la última línea puede estar a medias. */
+	truncated?: boolean;
 }
 
 /** Un backend sabe completar código. Todo acceso a la red vive en src/backends/. */

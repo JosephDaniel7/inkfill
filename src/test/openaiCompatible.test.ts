@@ -134,6 +134,11 @@ test('un texto vacío por agotar el máximo es un fallo; vacío con stop, no', a
 	assert.deepEqual(await run(empty('stop').fn), { text: '', model: 'model-a' });
 });
 
+test('marca la respuesta cortada por el máximo de tokens', async () => {
+	const body = { model: 'model-a', choices: [{ message: { content: 'a();\nb(' }, finish_reason: 'length' }] };
+	assert.deepEqual(await run(fakeFetch(() => json(200, body)).fn), { text: 'a();\nb(', model: 'model-a', truncated: true });
+});
+
 test('sin conexión es unreachable; si se supera el tiempo máximo, timeout', async () => {
 	await rejectsWith(run(fakeFetch(() => Promise.reject(new TypeError('fetch failed'))).fn), 'unreachable');
 	await rejectsWith(run(hangingFetch().fn, 20), 'timeout');

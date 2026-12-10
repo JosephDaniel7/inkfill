@@ -191,7 +191,11 @@ export class OpenAICompatibleBackend implements Backend {
 		if (typeof text !== 'string' || (text === '' && choice?.finish_reason === 'length')) {
 			throw new CloudError('bad-response', `Response has no text (${describeEmpty(model, data)})`);
 		}
-		return { text, model };
+		const completion: Completion = { text, model };
+		if (choice?.finish_reason === 'length') {
+			completion.truncated = true;
+		}
+		return completion;
 	}
 
 	/** Cuerpo de la petición. OpenRouter lo cambia para enviar la lista de modelos. */

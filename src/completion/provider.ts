@@ -82,10 +82,11 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 			});
 			const ms = Math.round(performance.now() - started);
 			this.showResult(result, ms, cloudError);
-			const text = postprocess(result.text, suffix, document.languageId);
+			const text = postprocess(result.text, suffix, document.languageId, result.truncated === true);
 			// Solo datos de diagnóstico: de dónde salió, el modelo, el tiempo y el tamaño, nunca el texto.
 			const via = result.reason === undefined ? result.backend : `${result.backend}, ${result.reason}`;
-			this.log.info(`Suggestion from ${result.model} (${via}) in ${ms} ms (${text.length} chars)`);
+			const cut = result.truncated === true ? ', token limit reached' : '';
+			this.log.info(`Suggestion from ${result.model} (${via}) in ${ms} ms (${text.length} chars${cut})`);
 			if (token.isCancellationRequested || text === '') {
 				return undefined;
 			}
