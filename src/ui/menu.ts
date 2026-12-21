@@ -1,7 +1,10 @@
-// Menú de Inkfill (clic en la barra de estado) y cambio de modo. El modo es un ajuste de usuario
-// (inkfill.mode); para pasar a Nube hay que aceptar el aviso de privacidad y tener una key.
+// Menú de Inkfill (clic en la barra de estado), cambio de modo y elección del proveedor de nube.
+// Son ajustes de usuario (inkfill.mode e inkfill.cloud.provider); para usar un proveedor hay que
+// aceptar su aviso de privacidad y tener su key.
 
 import * as vscode from 'vscode';
+import { cleanProvider, PROVIDERS } from '../backends/providers';
+import type { ProviderId } from '../backends/providers';
 import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
 
@@ -12,9 +15,22 @@ export function getMode(): Mode {
 	return vscode.workspace.getConfiguration('inkfill').get('mode') === 'cloud' ? 'cloud' : 'local';
 }
 
+/** Proveedor de nube elegido en el ajuste inkfill.cloud.provider. */
+export function getProvider(): ProviderId {
+	return cleanProvider(vscode.workspace.getConfiguration('inkfill.cloud').get('provider'));
+}
+
+/** Muestra el aviso del proveedor si falta aceptarlo y pide su key si no hay. False si el usuario cancela. */
+async function prepareProvider(provider: ProviderId, apiKey: ApiKeyStore, privacy: Privacy): Promise<boolean> {
+	if (!(await privacy.ensureConsent(provider))) {
+		return false;
+	}
+	return (await apiKey.has(provider)) || apiKey.prompt(provider);
+}
+
 /**
- * Pasa a Nube, o termina de prepararla si el ajuste ya dice Nube. Comprueba "solo local", muestra
- * el aviso la primera vez y pide la key si falta. Si algo no se cumple, no cambia nada.
+ * Pasa a Nube, o termina de prepararla si el ajuste ya dice Nube. Comprueba "solo local" y prepara
+ * el proveedor elegido. Si algo no se cumple, no cambia nada.
  */
 export async function switchToCloud(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
 	if (privacy.localOnly) {
@@ -23,15 +39,13 @@ export async function switchToCloud(apiKey: ApiKeyStore, privacy: Privacy, log: 
 		);
 		return;
 	}
-	if (!(await privacy.ensureConsent())) {
-		return;
-	}
-	if ((await apiKey.get()) === undefined && !(await apiKey.prompt())) {
+	const provider = getProvider();
+	if (!(await prepareProvider(provider, apiKey, privacy))) {
 		return;
 	}
 	// Ajuste de usuario: vale para todos los proyectos, salvo los que están en "solo local".
 	await vscode.workspace.getConfiguration('inkfill').update('mode', 'cloud', vscode.ConfigurationTarget.Global);
-	log.info('Mode: cloud');
+	log.info(`Mode: cloud (${PROVIDERS[provider].name})`);
 }
 
 /** Vuelve a Local. */
@@ -45,6 +59,46 @@ export function toggleMode(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.Lo
 	return getMode() === 'cloud' ? switchToLocal(log) : switchToCloud(apiKey, privacy, log);
 }
 
+/** Qué hace cada proveedor con el código, para elegir con esa información a la vista. */
+function describeProvider(provider: ProviderId): string {
+	switch (provider) {
+		case 'cloudflare':
+			return vscode.l10n.t('Free daily quota. Cloudflare says it does not store your code or train models with it.');
+		case 'gemini':
+			return vscode.l10n.t('Free quota, only for non-confidential code: Google uses it to improve its products.');
+		case 'openrouter':
+			return vscode.l10n.t('Free models, often busy. Some model providers may store your code or train with it.');
+	}
+}
+
+/**
+ * Elige el proveedor de nube. En modo Nube, antes de cambiar muestra su aviso y pide su key si
+ * faltan; si el usuario cancela, sigue el anterior. En Local, eso se hace al pasar a Nube.
+ */
+export async function selectProvider(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
+	const current = getProvider();
+	const items = (Object.keys(PROVIDERS) as ProviderId[]).map((provider) => ({
+		label: PROVIDERS[provider].name,
+		description: provider === current ? vscode.l10n.t('Current') : undefined,
+		detail: describeProvider(provider),
+		provider,
+	}));
+	const picked = await vscode.window.showQuickPick(items, {
+		title: vscode.l10n.t('Inkfill: Cloud provider'),
+		placeHolder: vscode.l10n.t('Only this provider receives your code. If it fails, Local answers.'),
+	});
+	if (picked === undefined || picked.provider === current) {
+		return;
+	}
+	const inUse = getMode() === 'cloud' && !privacy.localOnly;
+	if (inUse && !(await prepareProvider(picked.provider, apiKey, privacy))) {
+		return;
+	}
+	await vscode.workspace.getConfiguration('inkfill.cloud')
+		.update('provider', picked.provider, vscode.ConfigurationTarget.Global);
+	log.info(`Cloud provider: ${picked.label}`);
+}
+
 /** Opción del menú y lo que hace al elegirla. */
 interface MenuItem extends vscode.QuickPickItem {
 	run: () => Thenable<unknown>;
@@ -53,19 +107,21 @@ interface MenuItem extends vscode.QuickPickItem {
 /** Muestra el menú y ejecuta la opción elegida. */
 export async function showMenu(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
 	const mode = getMode();
-	const hasKey = (await apiKey.get()) !== undefined;
+	const provider = getProvider();
+	const { name } = PROVIDERS[provider];
+	const hasKey = await apiKey.has(provider);
 	const items: MenuItem[] = [];
 	if (mode === 'local') {
 		items.push({
 			label: `$(cloud) ${vscode.l10n.t('Switch to Cloud')}`,
-			detail: vscode.l10n.t('Suggestions from OpenRouter. The first time, it shows what is sent.'),
+			detail: vscode.l10n.t('Suggestions from {0}. The first time, it shows what is sent.', name),
 			run: () => switchToCloud(apiKey, privacy, log),
 		});
 	} else {
-		if (!privacy.hasConsent || !hasKey) {
+		if (!privacy.hasConsent(provider) || !hasKey) {
 			items.push({
 				label: `$(cloud) ${vscode.l10n.t('Finish Cloud Setup')}`,
-				detail: vscode.l10n.t('Cloud is on, but the privacy notice or the API key is missing.'),
+				detail: vscode.l10n.t('Cloud is on, but the {0} privacy notice or API key is missing.', name),
 				run: () => switchToCloud(apiKey, privacy, log),
 			});
 		}
@@ -76,11 +132,16 @@ export async function showMenu(apiKey: ApiKeyStore, privacy: Privacy, log: vscod
 		});
 	}
 	items.push({
-		label: `$(key) ${hasKey ? vscode.l10n.t('Replace OpenRouter API Key') : vscode.l10n.t('Set OpenRouter API Key')}`,
-		run: () => apiKey.prompt(),
+		label: `$(server) ${vscode.l10n.t('Cloud provider: {0}', name)}`,
+		detail: describeProvider(provider),
+		run: () => selectProvider(apiKey, privacy, log),
+	});
+	items.push({
+		label: `$(key) ${hasKey ? vscode.l10n.t('Replace {0} API Key', name) : vscode.l10n.t('Set {0} API Key', name)}`,
+		run: () => apiKey.prompt(provider),
 	});
 	if (hasKey) {
-		items.push({ label: `$(trash) ${vscode.l10n.t('Remove OpenRouter API Key')}`, run: () => apiKey.remove() });
+		items.push({ label: `$(trash) ${vscode.l10n.t('Remove {0} API Key', name)}`, run: () => apiKey.remove(provider) });
 	}
 	items.push({
 		label: `$(lock) ${vscode.l10n.t('This project: Local only')}`,

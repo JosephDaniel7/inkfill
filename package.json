@@ -25,11 +25,32 @@
           ],
           "enumDescriptions": [
             "Suggestions from Ollama on this machine. Nothing leaves your computer.",
-            "Suggestions from OpenRouter. Sends the code around the cursor; if the cloud fails, Local answers."
+            "Suggestions from the provider in inkfill.cloud.provider. Sends it the code around the cursor; if it fails, Local answers."
           ],
           "default": "local",
           "scope": "application",
-          "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the OpenRouter key."
+          "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the API key."
+        },
+        "inkfill.cloud.provider": {
+          "type": "string",
+          "enum": [
+            "cloudflare",
+            "gemini",
+            "openrouter"
+          ],
+          "enumItemLabels": [
+            "Cloudflare",
+            "Google Gemini",
+            "OpenRouter"
+          ],
+          "enumDescriptions": [
+            "Free daily quota. Cloudflare says it does not store your code or train models with it.",
+            "Free quota, only for non-confidential code: Google uses it to improve its products.",
+            "Free models, often busy. Some model providers may store your code or train with it."
+          ],
+          "default": "cloudflare",
+          "scope": "application",
+          "description": "Provider that receives your code in Cloud mode. Each one has its own privacy notice and API key; change it from the Inkfill item in the status bar."
         },
         "inkfill.cloud.models": {
           "type": "array",
@@ -68,8 +89,13 @@
     ],
     "commands": [
       {
+        "command": "inkfill.selectProvider",
+        "title": "Select Cloud Provider",
+        "category": "Inkfill"
+      },
+      {
         "command": "inkfill.setApiKey",
-        "title": "Set OpenRouter API Key",
+        "title": "Set Cloud API Key",
         "category": "Inkfill"
       },
       {
@@ -89,7 +115,7 @@
       },
       {
         "command": "inkfill.removeApiKey",
-        "title": "Remove OpenRouter API Key",
+        "title": "Remove Cloud API Key",
         "category": "Inkfill"
       },
       {

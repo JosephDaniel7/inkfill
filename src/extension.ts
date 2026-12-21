@@ -6,14 +6,16 @@ import { GeminiBackend } from './backends/gemini';
 import { CloudError } from './backends/openaiCompatible';
 import { OLLAMA_MODEL, OllamaBackend } from './backends/ollama';
 import { cleanModelList, OpenRouterBackend } from './backends/openrouter';
+import type { ProviderId } from './backends/providers';
 import { SimulatedFailureBackend } from './backends/simulated';
+import type { Backend } from './backends/types';
 import { InkfillCompletionProvider } from './completion/provider';
 import { isSensitiveFile } from './completion/sensitive';
 import { Router } from './router';
 import type { RouteState } from './router';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
-import { getMode, showMenu, toggleMode } from './ui/menu';
+import { getMode, getProvider, selectProvider, showMenu, toggleMode } from './ui/menu';
 import { Privacy } from './ui/privacy';
 import { InkfillStatusBar } from './ui/statusBar';
 
@@ -24,31 +26,37 @@ export function activate(context: vscode.ExtensionContext): void {
 	const privacy = new Privacy(context.globalState, context.workspaceState, log);
 	context.subscriptions.push(log, status, privacy);
 
-	// Backends: Ollama en esta máquina y OpenRouter en la nube. El router elige en cada petición.
+	// Backends: Ollama en esta máquina y un proveedor de nube. El router elige en cada petición.
 	const ollama = new OllamaBackend();
-	const openrouter = new OpenRouterBackend({
-		// Se leen en cada petición: los cambios de ajustes o de key valen para la siguiente.
-		models: () => cleanModelList(vscode.workspace.getConfiguration('inkfill.cloud').get('models')),
-		getApiKey: () => apiKey.get(),
-	});
+	// Las credenciales y los ajustes se leen en cada petición: un cambio vale para la siguiente.
+	const clouds: Record<ProviderId, Backend> = {
+		cloudflare: new CloudflareBackend({
+			getApiKey: () => apiKey.get('cloudflare'),
+			getAccountId: () => apiKey.getAccountId(),
+		}),
+		gemini: new GeminiBackend({ getApiKey: () => apiKey.get('gemini') }),
+		openrouter: new OpenRouterBackend({
+			models: () => cleanModelList(vscode.workspace.getConfiguration('inkfill.cloud').get('models')),
+			getApiKey: () => apiKey.get('openrouter'),
+		}),
+	};
 	// En la ventana de desarrollo (F5), la nube va envuelta para poder simular fallos sin usar la red.
 	const simulated = context.extensionMode === vscode.ExtensionMode.Development
-		? new SimulatedFailureBackend(openrouter)
+		? {
+			cloudflare: new SimulatedFailureBackend(clouds.cloudflare),
+			gemini: new SimulatedFailureBackend(clouds.gemini),
+			openrouter: new SimulatedFailureBackend(clouds.openrouter),
+		}
 		: undefined;
-	// Cloudflare y Gemini todavía no se pueden elegir: sin credenciales, nunca se conectan.
-	const none = async (): Promise<undefined> => undefined;
-	const router = new Router(ollama, {
-		cloudflare: new CloudflareBackend({ getApiKey: none, getAccountId: none }),
-		gemini: new GeminiBackend({ getApiKey: none }),
-		openrouter: simulated ?? openrouter,
-	});
+	const router = new Router(ollama, simulated ?? clouds);
 
 	// Comandos del menú; también se pueden usar desde la paleta de comandos.
 	context.subscriptions.push(
 		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.toggleMode', () => toggleMode(apiKey, privacy, log)),
-		vscode.commands.registerCommand('inkfill.setApiKey', () => apiKey.prompt()),
-		vscode.commands.registerCommand('inkfill.removeApiKey', () => apiKey.remove()),
+		vscode.commands.registerCommand('inkfill.selectProvider', () => selectProvider(apiKey, privacy, log)),
+		vscode.commands.registerCommand('inkfill.setApiKey', () => apiKey.prompt(getProvider())),
+		vscode.commands.registerCommand('inkfill.removeApiKey', () => apiKey.remove(getProvider())),
 		vscode.commands.registerCommand('inkfill.toggleLocalOnly', () => privacy.toggleLocalOnly()),
 	);
 
@@ -57,8 +65,8 @@ export function activate(context: vscode.ExtensionContext): void {
 		vscode.commands.executeCommand('setContext', 'inkfill.dev', true);
 		context.subscriptions.push(
 			vscode.commands.registerCommand('inkfill.dev.simulateQuotaExhausted', () => {
-				// Un 429 falso sin hora de reintento: el router pausa la nube 60 s y responde Local.
-				simulated.failNext(new CloudError('rate-limited', 'HTTP 429: simulated quota exhausted', 429));
+				// Un 429 falso sin hora de reintento: el router pausa el proveedor elegido 60 s y responde Local.
+				simulated[getProvider()].failNext(new CloudError('rate-limited', 'HTTP 429: simulated quota exhausted', 429));
 				log.info('Dev: the next cloud request will fail with a simulated 429');
 				vscode.window.showInformationMessage(
 					vscode.l10n.t('Inkfill (dev): the next cloud suggestion will fail as if the quota were exhausted.'),
@@ -73,14 +81,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		);
 	}
 
-	// La barra refleja el modo, "solo local" y si la nube está lista. Se actualiza cuando cambia
-	// el ajuste, el aviso, "solo local" o la key.
+	// La barra refleja el modo, el proveedor, "solo local" y si la nube está lista. Se actualiza
+	// cuando cambian los ajustes, el aviso, "solo local" o la key.
 	const refreshMode = (): void => {
-		apiKey.get().then(
-			(key) => status.setMode({
+		const provider = getProvider();
+		apiKey.has(provider).then(
+			(hasKey) => status.setMode({
 				mode: getMode(),
+				provider,
 				localOnly: privacy.localOnly,
-				cloudReady: privacy.hasConsent && key !== undefined,
+				cloudReady: privacy.hasConsent(provider) && hasKey,
 			}),
 			(err: unknown) => log.error(`Cannot read the API key: ${describeForLog(err)}`),
 		);
@@ -88,7 +98,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	refreshMode();
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration((event) => {
-			if (event.affectsConfiguration('inkfill.mode')) {
+			if (event.affectsConfiguration('inkfill.mode') || event.affectsConfiguration('inkfill.cloud.provider')) {
 				refreshMode();
 			}
 		}),
@@ -97,14 +107,18 @@ export function activate(context: vscode.ExtensionContext): void {
 	);
 
 	// Lo que decide la ruta de cada petición: modo, aviso, "solo local", archivo sensible y key.
-	const routeState = async (document: vscode.TextDocument): Promise<RouteState> => ({
-		mode: getMode(),
-		provider: 'openrouter',
-		consent: privacy.hasConsent,
-		localOnly: privacy.localOnly,
-		sensitive: isSensitiveFile(document.fileName),
-		hasKey: (await apiKey.get()) !== undefined,
-	});
+	// El proveedor se lee una sola vez: el aviso y la key que se comprueban son siempre los suyos.
+	const routeState = async (document: vscode.TextDocument): Promise<RouteState> => {
+		const provider = getProvider();
+		return {
+			mode: getMode(),
+			provider,
+			consent: privacy.hasConsent(provider),
+			localOnly: privacy.localOnly,
+			sensitive: isSensitiveFile(document.fileName),
+			hasKey: await apiKey.has(provider),
+		};
+	};
 
 	// Archivos guardados y sin guardar; el proveedor decide cuándo responder.
 	context.subscriptions.push(

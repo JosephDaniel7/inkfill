@@ -6,14 +6,21 @@ import * as vscode from 'vscode';
 import type { CloudError } from '../backends/openaiCompatible';
 import { OLLAMA_ENDPOINT, OLLAMA_MODEL, OllamaError } from '../backends/ollama';
 import { OPENROUTER_PRIVACY_URL } from '../backends/openrouter';
+import { DEFAULT_PROVIDER, PROVIDERS } from '../backends/providers';
+import type { ProviderId } from '../backends/providers';
 import type { Mode } from './menu';
 
-/** De dónde salen las sugerencias: el modo elegido, "solo local" y si la nube está lista. */
+/** Donde Google muestra si un proyecto necesita verificación o tiene otro problema. */
+const GEMINI_PROJECTS_URL = 'https://aistudio.google.com/projects';
+
+/** De dónde salen las sugerencias: el modo y el proveedor elegidos, "solo local" y si la nube está lista. */
 export interface ModeState {
 	mode: Mode;
+	/** Proveedor de nube elegido. */
+	provider: ProviderId;
 	/** Este proyecto está en "solo local". */
 	localOnly: boolean;
-	/** Se aceptó el aviso de privacidad y hay key. */
+	/** Se aceptó el aviso de privacidad de ese proveedor y hay key. */
 	cloudReady: boolean;
 }
 
@@ -32,7 +39,9 @@ type Phase =
 
 export class InkfillStatusBar implements vscode.Disposable {
 	private readonly item: vscode.StatusBarItem;
-	private modeState: ModeState = { mode: 'local', localOnly: false, cloudReady: false };
+	private modeState: ModeState = {
+		mode: 'local', provider: DEFAULT_PROVIDER, localOnly: false, cloudReady: false,
+	};
 	private phase: Phase = { kind: 'ready' };
 	private last: LastSuggestion | undefined;
 
@@ -48,7 +57,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 	/** Actualiza el modo que se muestra. */
 	setMode(state: ModeState): void {
 		this.modeState = state;
-		// Un aviso de la nube deja de valer cuando cambia el modo, la privacidad o la key.
+		// Un aviso de la nube deja de valer cuando cambia el modo, el proveedor, la privacidad o la key.
 		if (this.phase.kind === 'warning') {
 			this.phase = { kind: 'ready' };
 		}
@@ -74,17 +83,22 @@ export class InkfillStatusBar implements vscode.Disposable {
 	}
 
 	/** La nube falló y respondió Local: aviso con la causa. */
-	setFallback(err: CloudError, last: LastSuggestion): void {
+	setFallback(provider: ProviderId, err: CloudError, last: LastSuggestion): void {
 		this.last = last;
-		this.phase = { kind: 'warning', message: describeCloudError(err) };
+		this.phase = { kind: 'warning', message: describeCloudError(provider, err) };
 		this.render();
 	}
 
-	/** La nube está en pausa tras un límite de OpenRouter: aviso con la hora en que vuelve. */
-	setPaused(until: number, last: LastSuggestion): void {
+	/** El proveedor está en pausa por un límite o por saturación: aviso con la hora en que vuelve. */
+	setPaused(provider: ProviderId, until: number, last: LastSuggestion): void {
 		this.last = last;
 		const time = new Date(until).toLocaleTimeString();
-		this.phase = { kind: 'warning', message: vscode.l10n.t('OpenRouter limit reached: Inkfill uses Local until {0}.', time) };
+		const message = vscode.l10n.t(
+			'{0} is busy or its limit was reached: Inkfill uses Local until {1}.',
+			PROVIDERS[provider].name,
+			time,
+		);
+		this.phase = { kind: 'warning', message };
 		this.render();
 	}
 
@@ -148,43 +162,49 @@ export class InkfillStatusBar implements vscode.Disposable {
 }
 
 /** Primera línea del tooltip en reposo: de dónde salen las sugerencias. */
-function describeMode({ mode, localOnly, cloudReady }: ModeState): string {
+function describeMode({ mode, provider, localOnly, cloudReady }: ModeState): string {
 	if (mode === 'local') {
 		return vscode.l10n.t('Inkfill: Local (Ollama, {0})', OLLAMA_MODEL);
 	}
 	if (localOnly) {
 		return vscode.l10n.t('Inkfill: Local. This project is set to Local only, so its code is never sent to the cloud.');
 	}
+	const { name } = PROVIDERS[provider];
 	return cloudReady
-		? vscode.l10n.t('Inkfill: Cloud (OpenRouter)')
-		: vscode.l10n.t('Inkfill: Cloud is not ready (privacy notice or API key missing). Suggestions use Local.');
+		? vscode.l10n.t('Inkfill: Cloud ({0})', name)
+		: vscode.l10n.t('Inkfill: {0} is not ready (privacy notice or API key missing). Suggestions use Local.', name);
 }
 
 /** Causa de un fallo de la nube, para el tooltip. Nunca incluye código del usuario. */
-function describeCloudError(err: CloudError): string {
+function describeCloudError(provider: ProviderId, err: CloudError): string {
+	const { name } = PROVIDERS[provider];
 	switch (err.kind) {
 		case 'no-key':
-			return vscode.l10n.t('Cloud failed: there is no OpenRouter API key.');
+			return vscode.l10n.t('Cloud failed: there is no {0} API key.', name);
 		case 'unreachable':
-			return vscode.l10n.t("Cloud failed: can't reach OpenRouter. Check your internet connection.");
+			return vscode.l10n.t("Cloud failed: can't reach {0}. Check your internet connection.", name);
 		case 'timeout':
-			return vscode.l10n.t('Cloud failed: OpenRouter took too long to answer.');
+			return vscode.l10n.t('Cloud failed: {0} took too long to answer.', name);
 		case 'unauthorized':
-			return vscode.l10n.t('Cloud failed: OpenRouter rejected the API key. Set a new one from the Inkfill menu.');
+			return provider === 'cloudflare'
+				? vscode.l10n.t('Cloud failed: Cloudflare rejected the token or the account ID. Set them again from the Inkfill menu.')
+				: vscode.l10n.t('Cloud failed: {0} rejected the API key. Set a new one from the Inkfill menu.', name);
 		case 'no-credits':
-			return vscode.l10n.t('Cloud failed: the OpenRouter account has no credits or a negative balance.');
+			return vscode.l10n.t('Cloud failed: the {0} account has no credits or a negative balance.', name);
 		case 'forbidden':
-			return vscode.l10n.t('Cloud failed: OpenRouter refused the request (moderation or permissions).');
+			return provider === 'gemini'
+				? vscode.l10n.t('Cloud failed: Google refused the request. Check the status of your project at {0}', GEMINI_PROJECTS_URL)
+				: vscode.l10n.t('Cloud failed: {0} refused the request (moderation or permissions).', name);
 		case 'rate-limited':
-			return vscode.l10n.t('Cloud failed: OpenRouter limit reached.');
+			return vscode.l10n.t('Cloud failed: {0} limit reached.', name);
 		case 'data-policy':
 			return vscode.l10n.t('Cloud failed: no model matches your OpenRouter privacy settings. Review them at {0}', OPENROUTER_PRIVACY_URL);
 		case 'unavailable':
-			return vscode.l10n.t('Cloud failed: the OpenRouter models are not available right now.');
+			return vscode.l10n.t('Cloud failed: the {0} models are not available right now.', name);
 		case 'bad-request':
-			return vscode.l10n.t('Cloud failed: OpenRouter rejected the request ({0}).', err.message);
+			return vscode.l10n.t('Cloud failed: {0} rejected the request ({1}).', name, err.message);
 		case 'bad-response':
-			return vscode.l10n.t('Cloud failed: OpenRouter returned an unexpected response.');
+			return vscode.l10n.t('Cloud failed: {0} returned an unexpected response.', name);
 	}
 }
 

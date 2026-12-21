@@ -3,6 +3,7 @@
 
 import * as vscode from 'vscode';
 import type { CloudError } from '../backends/openaiCompatible';
+import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
 import type { CompletionRequest } from '../backends/types';
 import type { RoutedCompletion, Router, RouteState } from '../router';
@@ -79,7 +80,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		try {
 			const result = await this.router.complete(request, state, controller.signal, (err) => {
 				cloudError = err;
-				this.log.warn(`Cloud failed, Local answers: ${describeForLog(err)}`);
+				this.log.warn(`${PROVIDERS[state.provider].name} failed, Local answers: ${describeForLog(err)}`);
 			});
 			const ms = Math.round(performance.now() - started);
 			this.showResult(result, ms, state.provider, cloudError);
@@ -115,9 +116,9 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 	): void {
 		const last = { ms, model: result.model };
 		if (result.reason === 'paused' || cloudError?.kind === 'rate-limited') {
-			this.status.setPaused(this.router.pausedUntil(provider), last);
+			this.status.setPaused(provider, this.router.pausedUntil(provider), last);
 		} else if (cloudError !== undefined) {
-			this.status.setFallback(cloudError, last);
+			this.status.setFallback(provider, cloudError, last);
 		} else if (result.reason === 'sensitive') {
 			this.status.setReady(last, vscode.l10n.t('This file is sensitive, so it was not sent to the cloud.'));
 		} else {
