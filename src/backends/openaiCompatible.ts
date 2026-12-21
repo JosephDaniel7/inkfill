@@ -92,10 +92,13 @@ export function parseRetryAt(headers: Headers, now: number): number {
 }
 
 export interface OpenAICompatibleOptions {
-	/** Identificador, por ejemplo "openrouter". */
+	/** Identificador, por ejemplo "openrouter". Es lo que nombran los errores de conexión. */
 	id: string;
-	/** URL base de la API, por ejemplo "https://openrouter.ai/api/v1". */
-	baseUrl: string;
+	/**
+	 * URL base de la API, por ejemplo "https://openrouter.ai/api/v1". Es una función si lleva datos
+	 * de la cuenta: se calcula en cada petición y puede lanzar un CloudError si faltan.
+	 */
+	baseUrl: string | (() => Promise<string>);
 	/** Modelos en orden de preferencia; se leen en cada petición, por si cambian los ajustes. */
 	models: () => string[];
 	/** Lee la key guardada; undefined si no hay. */
@@ -111,14 +114,16 @@ export interface OpenAICompatibleOptions {
 /** Forma de la respuesta de chat; todo es opcional porque viene de fuera. */
 interface ChatResponse {
 	model?: unknown;
-	error?: BodyError;
-	choices?: { message?: { content?: unknown }; finish_reason?: unknown; error?: BodyError }[];
+	choices?: { message?: { content?: unknown }; finish_reason?: unknown; error?: unknown }[];
 	usage?: { completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
 }
 
-interface BodyError {
-	code?: unknown;
-	message?: unknown;
+/** Error que describe el servicio en el cuerpo de la respuesta. */
+export interface ServiceError {
+	/** Mensaje recortado; vacío si no hay. */
+	message: string;
+	/** Código numérico: el HTTP repetido o uno interno del servicio. */
+	code: number | undefined;
 }
 
 export class OpenAICompatibleBackend implements Backend {
@@ -145,6 +150,8 @@ export class OpenAICompatibleBackend implements Backend {
 		if (models.length === 0) {
 			throw new CloudError('bad-request', 'No models configured');
 		}
+		const { baseUrl } = this.options;
+		const base = typeof baseUrl === 'string' ? baseUrl : await baseUrl();
 		// Se aborta si VS Code cancela o si se supera el tiempo máximo.
 		const timeoutMs = this.options.timeoutMs ?? CLOUD_TIMEOUT_MS;
 		const timeout = AbortSignal.timeout(timeoutMs);
@@ -153,7 +160,7 @@ export class OpenAICompatibleBackend implements Backend {
 
 		let res: Response;
 		try {
-			res = await fetchFn(`${this.options.baseUrl}/chat/completions`, {
+			res = await fetchFn(`${base}/chat/completions`, {
 				method: 'POST',
 				headers: {
 					...this.options.headers,
@@ -164,11 +171,12 @@ export class OpenAICompatibleBackend implements Backend {
 				signal: combined,
 			});
 		} catch (err) {
-			const unreachable = new CloudError('unreachable', `Cannot connect to ${this.options.baseUrl}`);
+			// Nombra el servicio y no la URL, que puede llevar datos de la cuenta y acabar en el registro.
+			const unreachable = new CloudError('unreachable', `Cannot connect to ${this.id}`);
 			throw failure(err, signal, timeout, timeoutMs, unreachable);
 		}
 		if (!res.ok) {
-			throw this.httpError(res.status, await readErrorMessage(res), res.headers);
+			throw this.httpError(res.status, await readError(res), res.headers);
 		}
 
 		let data: ChatResponse;
@@ -178,10 +186,9 @@ export class OpenAICompatibleBackend implements Backend {
 			throw failure(err, signal, timeout, timeoutMs, new CloudError('bad-response', 'Invalid JSON'));
 		}
 		// Algunos errores llegan dentro de una respuesta 200.
-		const bodyError = data.error ?? data.choices?.[0]?.error;
+		const bodyError = findError(data) ?? findError(data.choices?.[0]);
 		if (bodyError !== undefined) {
-			const message = typeof bodyError.message === 'string' ? bodyError.message.slice(0, 160) : '';
-			throw this.httpError(Number(bodyError.code) || 500, message, res.headers);
+			throw this.httpError(bodyError.code ?? 500, bodyError, res.headers);
 		}
 		const choice = data.choices?.[0];
 		const text = choice?.message?.content;
@@ -212,15 +219,20 @@ export class OpenAICompatibleBackend implements Backend {
 		return body;
 	}
 
-	/** Tipo de error; las subclases reconocen casos propios, como la política de datos. */
-	protected classify(status: number, _message: string): CloudErrorKind {
+	/** Tipo de error; las subclases reconocen casos propios por el mensaje o por el código interno. */
+	protected classify(status: number, _error: ServiceError): CloudErrorKind {
 		return kindFromStatus(status);
 	}
 
-	private httpError(status: number, message: string, headers: Headers): CloudError {
-		const kind = this.classify(status, message);
-		const retryAt = kind === 'rate-limited' ? parseRetryAt(headers, Date.now()) : undefined;
-		const text = message === '' ? `HTTP ${status}` : `HTTP ${status}: ${message}`;
+	/** Cuándo reintentar tras un límite; las subclases lo cambian si el servicio no lo dice. */
+	protected retryAt(headers: Headers, now: number, _error: ServiceError): number {
+		return parseRetryAt(headers, now);
+	}
+
+	private httpError(status: number, error: ServiceError, headers: Headers): CloudError {
+		const kind = this.classify(status, error);
+		const retryAt = kind === 'rate-limited' ? this.retryAt(headers, Date.now(), error) : undefined;
+		const text = error.message === '' ? `HTTP ${status}` : `HTTP ${status}: ${error.message}`;
 		return new CloudError(kind, text, status, retryAt);
 	}
 }
@@ -255,13 +267,33 @@ function describeEmpty(model: string, data: ChatResponse): string {
 	].join(', ');
 }
 
-/** Mensaje del cuerpo de error, recortado. Nunca se lee `metadata`, que puede traer el código enviado. */
-async function readErrorMessage(res: Response): Promise<string> {
+/** Error del cuerpo de una respuesta fallida; vacío si no es JSON o no lo describe. */
+async function readError(res: Response): Promise<ServiceError> {
+	const none: ServiceError = { message: '', code: undefined };
 	try {
-		const body = (await res.json()) as { error?: BodyError };
-		const message = body.error?.message;
-		return typeof message === 'string' ? message.slice(0, 160) : '';
+		return findError(await res.json()) ?? none;
 	} catch {
-		return '';
+		return none;
 	}
+}
+
+/** Identificadores que un servicio puede repetir: cuenta (32 hexadecimales) y proyecto (10 o más cifras). */
+const ACCOUNT_IDS = /[0-9a-f]{32}|\d{10,}/gi;
+
+/**
+ * Busca el error en los formatos conocidos: `{ error }`, `{ errors: [...] }` y `[{ error }]`.
+ * Solo toma el código y el mensaje: nunca `metadata`, que puede traer el código enviado.
+ * El mensaje va al registro, así que se ocultan los identificadores que repita.
+ */
+function findError(body: unknown): ServiceError | undefined {
+	const root = (Array.isArray(body) ? body[0] : body) as { error?: unknown; errors?: unknown } | null | undefined;
+	const found = root?.error ?? (Array.isArray(root?.errors) ? root.errors[0] : undefined);
+	if (typeof found !== 'object' || found === null) {
+		return undefined;
+	}
+	const { code, message } = found as { code?: unknown; message?: unknown };
+	return {
+		message: typeof message === 'string' ? message.replace(ACCOUNT_IDS, '<id>').slice(0, 160) : '',
+		code: Number(code) || undefined,
+	};
 }

@@ -3,6 +3,7 @@
 
 import * as vscode from 'vscode';
 import type { CloudError } from '../backends/openaiCompatible';
+import type { ProviderId } from '../backends/providers';
 import type { CompletionRequest } from '../backends/types';
 import type { RoutedCompletion, Router, RouteState } from '../router';
 import { describeForLog } from '../ui/log';
@@ -81,7 +82,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 				this.log.warn(`Cloud failed, Local answers: ${describeForLog(err)}`);
 			});
 			const ms = Math.round(performance.now() - started);
-			this.showResult(result, ms, cloudError);
+			this.showResult(result, ms, state.provider, cloudError);
 			const text = postprocess(result.text, suffix, document.languageId, result.truncated === true);
 			// Solo datos de diagnóstico: de dónde salió, el modelo, el tiempo y el tamaño, nunca el texto.
 			const via = result.reason === undefined ? result.backend : `${result.backend}, ${result.reason}`;
@@ -106,10 +107,15 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 	}
 
 	/** Muestra en la barra de dónde salió la sugerencia y, si la nube falló, por qué. */
-	private showResult(result: RoutedCompletion, ms: number, cloudError: CloudError | undefined): void {
+	private showResult(
+		result: RoutedCompletion,
+		ms: number,
+		provider: ProviderId,
+		cloudError: CloudError | undefined,
+	): void {
 		const last = { ms, model: result.model };
 		if (result.reason === 'paused' || cloudError?.kind === 'rate-limited') {
-			this.status.setPaused(this.router.pausedUntil, last);
+			this.status.setPaused(this.router.pausedUntil(provider), last);
 		} else if (cloudError !== undefined) {
 			this.status.setFallback(cloudError, last);
 		} else if (result.reason === 'sensitive') {

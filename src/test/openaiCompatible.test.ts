@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildChatMessages, CloudError, OpenAICompatibleBackend, parseRetryAt } from '../backends/openaiCompatible';
+import type { CloudErrorKind, ServiceError } from '../backends/openaiCompatible';
 import type { CompletionRequest } from '../backends/types';
 import { fakeFetch, hangingFetch, json, rejectsWith } from './helpers';
 
@@ -149,4 +150,84 @@ test('la cancelación de VS Code no se convierte en un error de nube', async () 
 	const promise = makeBackend(hangingFetch().fn).complete(REQUEST, controller.signal);
 	controller.abort();
 	await assert.rejects(promise, (err: unknown) => !(err instanceof CloudError));
+});
+
+test('la URL base puede ser una función que se calcula en cada petición', async () => {
+	const fake = fakeFetch(() => json(200, OK_BODY));
+	let account = 'uno';
+	const backend = new OpenAICompatibleBackend({
+		id: 'test',
+		baseUrl: async () => `https://api.example.test/${account}/v1`,
+		models: () => ['model-a'],
+		getApiKey: async () => 'fake-key',
+		fetchFn: fake.fn,
+	});
+	await backend.complete(REQUEST, new AbortController().signal);
+	account = 'dos';
+	await backend.complete(REQUEST, new AbortController().signal);
+	assert.deepEqual(fake.calls.map((call) => call.url), [
+		'https://api.example.test/uno/v1/chat/completions',
+		'https://api.example.test/dos/v1/chat/completions',
+	]);
+});
+
+test('si falta un dato para la URL base, no se conecta', async () => {
+	const fake = fakeFetch(() => json(200, OK_BODY));
+	const backend = new OpenAICompatibleBackend({
+		id: 'test',
+		baseUrl: () => Promise.reject(new CloudError('no-key', 'No account')),
+		models: () => ['model-a'],
+		getApiKey: async () => 'fake-key',
+		fetchFn: fake.fn,
+	});
+	await rejectsWith(backend.complete(REQUEST, new AbortController().signal), 'no-key');
+	assert.equal(fake.calls.length, 0);
+});
+
+test('el error de conexión nombra el servicio, no la URL', async () => {
+	const err = await rejectsWith(run(fakeFetch(() => Promise.reject(new TypeError('fetch failed'))).fn), 'unreachable');
+	assert.equal(err.message, 'Cannot connect to test');
+});
+
+test('lee el mensaje de error en los tres formatos conocidos', async () => {
+	const error = { code: 429, message: 'Too many requests' };
+	for (const body of [{ error }, { success: false, errors: [error] }, [{ error }]]) {
+		const err = await rejectsWith(run(fakeFetch(() => json(429, body)).fn), 'rate-limited');
+		assert.equal(err.message, 'HTTP 429: Too many requests');
+	}
+});
+
+test('un cuerpo de error vacío o con otro formato deja solo el código HTTP', async () => {
+	for (const body of [null, [], {}, { errors: [] }, { error: null }, { error: { message: 42 } }]) {
+		const err = await rejectsWith(run(fakeFetch(() => json(503, body)).fn), 'unavailable');
+		assert.equal(err.message, 'HTTP 503');
+	}
+});
+
+test('una lista de errores vacía en una respuesta correcta no es un fallo', async () => {
+	const fake = fakeFetch(() => json(200, { ...OK_BODY, errors: [], error: null }));
+	assert.deepEqual(await run(fake.fn), { text: 'return a + b;', model: 'model-a' });
+});
+
+test('un servicio puede usar su código interno para el tipo de error y la hora de reintento', async () => {
+	class DailyQuotaBackend extends OpenAICompatibleBackend {
+		protected override classify(status: number, error: ServiceError): CloudErrorKind {
+			return error.code === 9001 ? 'rate-limited' : super.classify(status, error);
+		}
+		protected override retryAt(headers: Headers, now: number, error: ServiceError): number {
+			return error.code === 9001 ? 1_900_000_000_000 : super.retryAt(headers, now, error);
+		}
+	}
+	const failWith = (code: number) => new DailyQuotaBackend({
+		id: 'test',
+		baseUrl: 'https://api.example.test/v1',
+		models: () => ['model-a'],
+		getApiKey: async () => 'fake-key',
+		fetchFn: fakeFetch(() => json(403, { errors: [{ code, message: 'fallo' }] })).fn,
+	}).complete(REQUEST, new AbortController().signal);
+
+	const quota = await rejectsWith(failWith(9001), 'rate-limited');
+	assert.equal(quota.retryAt, 1_900_000_000_000);
+	const other = await rejectsWith(failWith(9002), 'forbidden');
+	assert.equal(other.retryAt, undefined);
 });

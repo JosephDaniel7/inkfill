@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CloudError } from '../backends/openaiCompatible';
+import type { ProviderId } from '../backends/providers';
 import type { Backend, Completion, CompletionRequest } from '../backends/types';
 import { decideRoute, Router } from '../router';
 import type { RouteState } from '../router';
@@ -10,7 +11,9 @@ import type { RouteState } from '../router';
 const REQUEST: CompletionRequest = { prefix: 'a', suffix: 'b', languageId: 'typescript', maxTokens: 64, stop: [] };
 
 /** Estado con todo listo para la nube; cada prueba cambia lo que necesita. */
-const READY: RouteState = { mode: 'cloud', consent: true, localOnly: false, sensitive: false, hasKey: true };
+const READY: RouteState = {
+	mode: 'cloud', provider: 'cloudflare', consent: true, localOnly: false, sensitive: false, hasKey: true,
+};
 
 /** Backend falso: cuenta las llamadas y responde con la función dada. */
 function fakeBackend(kind: 'local' | 'cloud', respond: () => Promise<Completion>): Backend & { calls: number } {
@@ -33,6 +36,16 @@ const fail = (err: unknown) => async (): Promise<Completion> => {
 };
 const signal = (): AbortSignal => new AbortController().signal;
 
+/** Un backend falso por proveedor. Los que no se dan responden bien, para detectar si se usan sin deber. */
+function clouds(given: Partial<Record<ProviderId, ReturnType<typeof fakeBackend>>>) {
+	return {
+		cloudflare: fakeBackend('cloud', ok('cloudflare-model')),
+		gemini: fakeBackend('cloud', ok('gemini-model')),
+		openrouter: fakeBackend('cloud', ok('openrouter-model')),
+		...given,
+	};
+}
+
 test('decide Local o Nube según el modo y las reglas', () => {
 	const now = 1000;
 	assert.deepEqual(decideRoute(READY, now, 0), { target: 'cloud' });
@@ -47,7 +60,7 @@ test('decide Local o Nube según el modo y las reglas', () => {
 test('en Nube responde la nube', async () => {
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', ok('cloud-model'));
-	const result = await new Router(local, cloud).complete(REQUEST, READY, signal());
+	const result = await new Router(local, clouds({ cloudflare: cloud })).complete(REQUEST, READY, signal());
 	assert.equal(result.backend, 'cloud');
 	assert.equal(result.model, 'cloud-model');
 	assert.equal(local.calls, 0);
@@ -56,7 +69,7 @@ test('en Nube responde la nube', async () => {
 test('un archivo sensible nunca llega a la nube', async () => {
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', ok('cloud-model'));
-	const result = await new Router(local, cloud).complete(REQUEST, { ...READY, sensitive: true }, signal());
+	const result = await new Router(local, clouds({ cloudflare: cloud })).complete(REQUEST, { ...READY, sensitive: true }, signal());
 	assert.equal(result.backend, 'local');
 	assert.equal(result.reason, 'sensitive');
 	assert.equal(cloud.calls, 0);
@@ -66,7 +79,7 @@ test('si la nube falla, avisa con el error y responde Local', async () => {
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', fail(new CloudError('unauthorized', 'HTTP 401', 401)));
 	const warnings: CloudError[] = [];
-	const result = await new Router(local, cloud).complete(REQUEST, READY, signal(), (err) => warnings.push(err));
+	const result = await new Router(local, clouds({ cloudflare: cloud })).complete(REQUEST, READY, signal(), (err) => warnings.push(err));
 	assert.equal(result.backend, 'local');
 	assert.equal(result.reason, 'fallback');
 	assert.equal(warnings[0].kind, 'unauthorized');
@@ -76,7 +89,7 @@ test('tras un 429, usa Local hasta la hora de reintento sin llamar a la nube', a
 	let now = 1_000_000;
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', fail(new CloudError('rate-limited', 'HTTP 429', 429, now + 30_000)));
-	const router = new Router(local, cloud, () => now);
+	const router = new Router(local, clouds({ cloudflare: cloud }), () => now);
 	await router.complete(REQUEST, READY, signal());
 	const second = await router.complete(REQUEST, READY, signal());
 	assert.equal(second.reason, 'paused');
@@ -90,16 +103,16 @@ test('un 429 sin hora de reintento pausa la nube 60 s', async () => {
 	const now = 1_000_000;
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', fail(new CloudError('rate-limited', 'HTTP 429', 429)));
-	const router = new Router(local, cloud, () => now);
+	const router = new Router(local, clouds({ cloudflare: cloud }), () => now);
 	await router.complete(REQUEST, READY, signal());
-	assert.equal(router.pausedUntil, now + 60_000);
+	assert.equal(router.pausedUntil('cloudflare'), now + 60_000);
 });
 
 test('un error inesperado de la nube también pasa a Local', async () => {
 	const local = fakeBackend('local', ok('local-model'));
 	const cloud = fakeBackend('cloud', fail(new TypeError('boom')));
 	const warnings: CloudError[] = [];
-	const result = await new Router(local, cloud).complete(REQUEST, READY, signal(), (err) => warnings.push(err));
+	const result = await new Router(local, clouds({ cloudflare: cloud })).complete(REQUEST, READY, signal(), (err) => warnings.push(err));
 	assert.equal(result.reason, 'fallback');
 	assert.equal(warnings[0].kind, 'bad-response');
 });
@@ -107,7 +120,7 @@ test('un error inesperado de la nube también pasa a Local', async () => {
 test('en Local, si Local falla, nunca prueba la nube', async () => {
 	const local = fakeBackend('local', fail(new Error('Ollama caído')));
 	const cloud = fakeBackend('cloud', ok('cloud-model'));
-	const router = new Router(local, cloud);
+	const router = new Router(local, clouds({ cloudflare: cloud }));
 	await assert.rejects(router.complete(REQUEST, { ...READY, mode: 'local' }, signal()), /Ollama caído/);
 	assert.equal(cloud.calls, 0);
 });
@@ -119,6 +132,43 @@ test('la cancelación de VS Code no activa el respaldo', async () => {
 		controller.abort();
 		throw new Error('aborted');
 	});
-	await assert.rejects(new Router(local, cloud).complete(REQUEST, READY, controller.signal), /aborted/);
+	await assert.rejects(new Router(local, clouds({ cloudflare: cloud })).complete(REQUEST, READY, controller.signal), /aborted/);
 	assert.equal(local.calls, 0);
+});
+
+test('cada petición llega solo al proveedor elegido', async () => {
+	for (const provider of ['cloudflare', 'gemini', 'openrouter'] as const) {
+		const local = fakeBackend('local', ok('local-model'));
+		const all = clouds({});
+		const result = await new Router(local, all).complete(REQUEST, { ...READY, provider }, signal());
+		assert.equal(result.model, `${provider}-model`);
+		assert.equal(all[provider].calls, 1);
+		assert.equal(all.cloudflare.calls + all.gemini.calls + all.openrouter.calls, 1);
+		assert.equal(local.calls, 0);
+	}
+});
+
+test('si el proveedor elegido falla, responde Local sin probar otro proveedor', async () => {
+	const local = fakeBackend('local', ok('local-model'));
+	const all = clouds({ gemini: fakeBackend('cloud', fail(new CloudError('unavailable', 'HTTP 503', 503))) });
+	const result = await new Router(local, all).complete(REQUEST, { ...READY, provider: 'gemini' }, signal());
+	assert.equal(result.reason, 'fallback');
+	assert.equal(result.model, 'local-model');
+	assert.equal(all.gemini.calls, 1);
+	assert.equal(all.cloudflare.calls + all.openrouter.calls, 0);
+});
+
+test('la pausa de un proveedor no afecta a los demás', async () => {
+	const now = 1_000_000;
+	const local = fakeBackend('local', ok('local-model'));
+	const all = clouds({ cloudflare: fakeBackend('cloud', fail(new CloudError('rate-limited', 'HTTP 429', 429))) });
+	const router = new Router(local, all, () => now);
+	await router.complete(REQUEST, READY, signal());
+	assert.equal(router.pausedUntil('cloudflare'), now + 60_000);
+	assert.equal(router.pausedUntil('gemini'), 0);
+	const other = await router.complete(REQUEST, { ...READY, provider: 'gemini' }, signal());
+	assert.equal(other.backend, 'cloud');
+	const back = await router.complete(REQUEST, READY, signal());
+	assert.equal(back.reason, 'paused');
+	assert.equal(all.cloudflare.calls, 1);
 });

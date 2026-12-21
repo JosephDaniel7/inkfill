@@ -3,7 +3,7 @@
 // Sin dependencias: solo fetch nativo. No importa vscode.
 
 import { kindFromStatus, OpenAICompatibleBackend } from './openaiCompatible';
-import type { CloudErrorKind } from './openaiCompatible';
+import type { CloudErrorKind, ServiceError } from './openaiCompatible';
 import type { CompletionRequest } from './types';
 
 /** URL base de la API de OpenRouter. */
@@ -69,8 +69,8 @@ export class OpenRouterBackend extends OpenAICompatibleBackend {
 	}
 
 	/** Reconoce el rechazo por la configuración de privacidad de la cuenta. */
-	protected override classify(status: number, message: string): CloudErrorKind {
-		if ((status === 404 || status === 503) && /data policy/i.test(message)) {
+	protected override classify(status: number, error: ServiceError): CloudErrorKind {
+		if ((status === 404 || status === 503) && /data policy/i.test(error.message)) {
 			return 'data-policy';
 		}
 		return kindFromStatus(status);

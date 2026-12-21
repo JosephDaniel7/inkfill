@@ -1,6 +1,8 @@
 // Punto de entrada de la extensión. VS Code llama a activate() al terminar de arrancar (onStartupFinished).
 
 import * as vscode from 'vscode';
+import { CloudflareBackend } from './backends/cloudflare';
+import { GeminiBackend } from './backends/gemini';
 import { CloudError } from './backends/openaiCompatible';
 import { OLLAMA_MODEL, OllamaBackend } from './backends/ollama';
 import { cleanModelList, OpenRouterBackend } from './backends/openrouter';
@@ -33,7 +35,13 @@ export function activate(context: vscode.ExtensionContext): void {
 	const simulated = context.extensionMode === vscode.ExtensionMode.Development
 		? new SimulatedFailureBackend(openrouter)
 		: undefined;
-	const router = new Router(ollama, simulated ?? openrouter);
+	// Cloudflare y Gemini todavía no se pueden elegir: sin credenciales, nunca se conectan.
+	const none = async (): Promise<undefined> => undefined;
+	const router = new Router(ollama, {
+		cloudflare: new CloudflareBackend({ getApiKey: none, getAccountId: none }),
+		gemini: new GeminiBackend({ getApiKey: none }),
+		openrouter: simulated ?? openrouter,
+	});
 
 	// Comandos del menú; también se pueden usar desde la paleta de comandos.
 	context.subscriptions.push(
@@ -91,6 +99,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	// Lo que decide la ruta de cada petición: modo, aviso, "solo local", archivo sensible y key.
 	const routeState = async (document: vscode.TextDocument): Promise<RouteState> => ({
 		mode: getMode(),
+		provider: 'openrouter',
 		consent: privacy.hasConsent,
 		localOnly: privacy.localOnly,
 		sensitive: isSensitiveFile(document.fileName),

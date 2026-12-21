@@ -1,21 +1,24 @@
 // Router: decide si una petición va a Local o a la Nube y aplica el respaldo.
-// La nube solo se usa con permiso y nunca con archivos sensibles; si la nube falla, responde
-// Local; de Local nunca se pasa a la Nube. No importa vscode.
+// La nube solo se usa con permiso y nunca con archivos sensibles; si el proveedor elegido falla,
+// responde Local, nunca otro proveedor; de Local nunca se pasa a la Nube. No importa vscode.
 
 import { CloudError, DEFAULT_RETRY_MS } from './backends/openaiCompatible';
+import type { ProviderId } from './backends/providers';
 import type { Backend, Completion, CompletionRequest } from './backends/types';
 
 /** Estado del que depende la decisión; lo arma la extensión con los ajustes y el almacenamiento de VS Code. */
 export interface RouteState {
 	/** Modo elegido en la barra (ajuste inkfill.mode). */
 	mode: 'local' | 'cloud';
-	/** El usuario aceptó el aviso de privacidad. */
+	/** Proveedor de nube elegido. El aviso y la key de este estado son los suyos. */
+	provider: ProviderId;
+	/** El usuario aceptó el aviso de privacidad de ese proveedor. */
 	consent: boolean;
 	/** El proyecto está en "solo local". */
 	localOnly: boolean;
 	/** El archivo es sensible (.env, claves…). */
 	sensitive: boolean;
-	/** Hay una key guardada. */
+	/** Hay una key guardada para ese proveedor. */
 	hasKey: boolean;
 }
 
@@ -30,7 +33,7 @@ export interface RoutedCompletion extends Completion {
 	reason?: LocalReason;
 }
 
-/** Decide adónde va una petición. `pausedUntil` es la hora hasta la que la nube está en pausa. */
+/** Decide adónde va una petición. `pausedUntil` es la hora hasta la que su proveedor está en pausa. */
 export function decideRoute(state: RouteState, now: number, pausedUntil: number): Route {
 	if (state.mode === 'local') {
 		return { target: 'local', reason: 'mode' };
@@ -55,19 +58,20 @@ export function decideRoute(state: RouteState, now: number, pausedUntil: number)
 
 export class Router {
 	private readonly local: Backend;
-	private readonly cloud: Backend;
+	private readonly clouds: Readonly<Record<ProviderId, Backend>>;
 	private readonly now: () => number;
-	private paused = 0;
+	/** Hora hasta la que cada proveedor está en pausa: el límite de uno no afecta a los demás. */
+	private readonly paused = new Map<ProviderId, number>();
 
-	constructor(local: Backend, cloud: Backend, now: () => number = Date.now) {
+	constructor(local: Backend, clouds: Readonly<Record<ProviderId, Backend>>, now: () => number = Date.now) {
 		this.local = local;
-		this.cloud = cloud;
+		this.clouds = clouds;
 		this.now = now;
 	}
 
-	/** Hora (milisegundos desde 1970) hasta la que la nube está en pausa tras un 429; 0 si no lo está. */
-	get pausedUntil(): number {
-		return this.paused;
+	/** Hora (milisegundos desde 1970) hasta la que un proveedor está en pausa tras un límite; 0 si no lo está. */
+	pausedUntil(provider: ProviderId): number {
+		return this.paused.get(provider) ?? 0;
 	}
 
 	/**
@@ -80,12 +84,13 @@ export class Router {
 		signal: AbortSignal,
 		onFallback: (err: CloudError) => void = () => {},
 	): Promise<RoutedCompletion> {
-		const route = decideRoute(state, this.now(), this.paused);
+		const { provider } = state;
+		const route = decideRoute(state, this.now(), this.pausedUntil(provider));
 		if (route.target === 'local') {
 			return { ...(await this.local.complete(req, signal)), backend: 'local', reason: route.reason };
 		}
 		try {
-			return { ...(await this.cloud.complete(req, signal)), backend: 'cloud' };
+			return { ...(await this.clouds[provider].complete(req, signal)), backend: 'cloud' };
 		} catch (err) {
 			if (signal.aborted) {
 				throw err;
@@ -95,7 +100,7 @@ export class Router {
 				: new CloudError('bad-response', err instanceof Error ? err.message : 'Unexpected error');
 			if (cloudError.kind === 'rate-limited') {
 				// Pausa para no gastar intentos: los fallidos también pueden contar en la cuota.
-				this.paused = cloudError.retryAt ?? this.now() + DEFAULT_RETRY_MS;
+				this.paused.set(provider, cloudError.retryAt ?? this.now() + DEFAULT_RETRY_MS);
 			}
 			onFallback(cloudError);
 			// Respaldo automático de Nube a Local.
