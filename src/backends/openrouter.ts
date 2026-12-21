@@ -12,14 +12,15 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/settings/privacy';
 
 /**
- * Modelos gratuitos por defecto, probados el 2026-12-09: con el razonamiento apagado respondieron
- * en menos de 2 s. Deben coincidir con el valor por defecto de inkfill.cloud.models en package.json.
- * No se incluye openrouter/free: elige al azar y puede caer en un modelo lento.
+ * Modelos gratuitos por defecto, revisados el 2026-12-11. Deben coincidir con el valor por defecto
+ * de inkfill.cloud.models en package.json. No se incluyen:
+ * - los de NVIDIA, porque sus condiciones prohíben usar en producción el código generado;
+ * - los que siempre razonan antes de responder, porque gastan pensando el máximo de tokens;
+ * - openrouter/free, porque elige al azar y puede caer en cualquiera de ellos.
  */
 export const DEFAULT_CLOUD_MODELS = [
-	'nvidia/nemotron-3.5-lightning:free',
-	'nvidia/nemotron-3.5-super-vl:free',
-	'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+	'google/gemma-4-26b-a4b-it:free',
+	'google/gemma-4-31b-it:free',
 ];
 
 /**

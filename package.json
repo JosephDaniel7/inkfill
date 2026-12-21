@@ -37,9 +37,8 @@
             "type": "string"
           },
           "default": [
-            "nvidia/nemotron-3.5-lightning:free",
-            "nvidia/nemotron-3.5-super-vl:free",
-            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free"
+            "google/gemma-4-26b-a4b-it:free",
+            "google/gemma-4-31b-it:free"
           ],
           "scope": "application",
           "description": "OpenRouter models, in order of preference: if one fails, OpenRouter tries the next. Keep only free models (such as those ending in :free): a paid model would be charged to your account."
