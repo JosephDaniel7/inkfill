@@ -165,6 +165,120 @@
         "when": "editorTextFocus && !editorReadonly"
       }
     ],
+    "icons": {
+      "inkfill-local": {
+        "description": "Inkfill: Local",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E001"
+        }
+      },
+      "inkfill-cloud": {
+        "description": "Inkfill: Cloud",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E002"
+        }
+      },
+      "inkfill-local-0": {
+        "description": "Inkfill: Local, loading (1 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E003"
+        }
+      },
+      "inkfill-local-1": {
+        "description": "Inkfill: Local, loading (2 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E004"
+        }
+      },
+      "inkfill-local-2": {
+        "description": "Inkfill: Local, loading (3 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E005"
+        }
+      },
+      "inkfill-local-3": {
+        "description": "Inkfill: Local, loading (4 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E006"
+        }
+      },
+      "inkfill-local-4": {
+        "description": "Inkfill: Local, loading (5 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E007"
+        }
+      },
+      "inkfill-local-5": {
+        "description": "Inkfill: Local, loading (6 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E008"
+        }
+      },
+      "inkfill-cloud-0": {
+        "description": "Inkfill: Cloud, loading (1 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E009"
+        }
+      },
+      "inkfill-cloud-1": {
+        "description": "Inkfill: Cloud, loading (2 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00A"
+        }
+      },
+      "inkfill-cloud-2": {
+        "description": "Inkfill: Cloud, loading (3 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00B"
+        }
+      },
+      "inkfill-cloud-3": {
+        "description": "Inkfill: Cloud, loading (4 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00C"
+        }
+      },
+      "inkfill-cloud-4": {
+        "description": "Inkfill: Cloud, loading (5 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00D"
+        }
+      },
+      "inkfill-cloud-5": {
+        "description": "Inkfill: Cloud, loading (6 of 6)",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00E"
+        }
+      },
+      "inkfill-local-alert": {
+        "description": "Inkfill: Local, problem",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E00F"
+        }
+      },
+      "inkfill-cloud-alert": {
+        "description": "Inkfill: Cloud, problem",
+        "default": {
+          "fontPath": "./media/inkfill-icons.woff",
+          "fontCharacter": "\\E010"
+        }
+      }
+    },
     "commands": [
       {
         "command": "inkfill.selectProvider",

@@ -12,6 +12,7 @@ import { customModel } from '../setup/hardware';
 import type { LocalModelManager, Quality } from '../setup/localModel';
 import { formatBytes } from '../setup/ollamaInstall';
 import type { ApiKeyStore } from './apiKey';
+import { CLOUD_ICON, LOCAL_ICON } from './icons';
 import type { Privacy } from './privacy';
 import { explainQuota } from './quota';
 import type { QuotaView } from './quota';
@@ -298,20 +299,20 @@ export async function showMenu(
 	const items: MenuItem[] = [];
 	if (mode === 'local') {
 		items.push({
-			label: `$(cloud) ${vscode.l10n.t('Switch to Cloud')}`,
+			label: `${CLOUD_ICON} ${vscode.l10n.t('Switch to Cloud')}`,
 			detail: vscode.l10n.t('Suggestions from {0}. The first time, it shows what is sent.', name),
 			run: () => switchToCloud(apiKey, privacy, log),
 		});
 	} else {
 		if (!privacy.hasConsent(provider) || !hasKey) {
 			items.push({
-				label: `$(cloud) ${vscode.l10n.t('Finish Cloud Setup')}`,
+				label: `${CLOUD_ICON} ${vscode.l10n.t('Finish Cloud Setup')}`,
 				detail: vscode.l10n.t('Cloud is on, but the {0} privacy notice or API key is missing.', name),
 				run: () => switchToCloud(apiKey, privacy, log),
 			});
 		}
 		items.push({
-			label: `$(vm) ${vscode.l10n.t('Switch to Local')}`,
+			label: `${LOCAL_ICON} ${vscode.l10n.t('Switch to Local')}`,
 			detail: otherComputer === undefined
 				? vscode.l10n.t('Suggestions from Ollama on this machine. Nothing leaves your computer.')
 				: vscode.l10n.t('Suggestions from Ollama on {0}. The code around the cursor is sent there.', otherComputer),

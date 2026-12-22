@@ -12,10 +12,14 @@ import { DEFAULT_PROVIDER, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
 import { MODEL_GPU } from '../setup/hardware';
 import type { LocalModel } from '../setup/hardware';
+import { CLOUD_ALERT_ICON, CLOUD_ICON, loadingIcon, LOADING_STEPS, LOCAL_ALERT_ICON, LOCAL_ICON } from './icons';
 import type { Mode } from './menu';
 
 /** Donde Google muestra si un proyecto necesita verificación o tiene otro problema. */
 const GEMINI_PROJECTS_URL = 'https://aistudio.google.com/projects';
+
+/** Cuánto dura cada paso de la animación de carga. */
+const LOADING_STEP_MS = 160;
 
 /** De dónde salen las sugerencias: el modo y el proveedor elegidos, "solo local" y si la nube está lista. */
 export interface ModeState {
@@ -58,6 +62,9 @@ export class InkfillStatusBar implements vscode.Disposable {
 	private last: LastSuggestion | undefined;
 	/** Cómo va hoy la cuota del proveedor elegido; se lee al dibujar, porque caduca con el día. */
 	private quota: () => string | undefined = () => undefined;
+	/** Animación mientras se carga o se genera: paso actual y temporizador. */
+	private step = 0;
+	private animation: NodeJS.Timeout | undefined;
 
 	constructor() {
 		this.item = vscode.window.createStatusBarItem('inkfill.status', vscode.StatusBarAlignment.Right, 100);
@@ -157,11 +164,33 @@ export class InkfillStatusBar implements vscode.Disposable {
 	}
 
 	dispose(): void {
+		clearInterval(this.animation);
 		this.item.dispose();
+	}
+
+	/** Pone en marcha o detiene la animación, según el estado. */
+	private animate(): void {
+		if (!this.enabled || this.phase.kind !== 'busy') {
+			clearInterval(this.animation);
+			this.animation = undefined;
+			this.step = 0;
+			return;
+		}
+		if (vscode.workspace.getConfiguration('workbench').get('reduceMotion') === 'on') {
+			this.step = LOADING_STEPS / 2;
+			return;
+		}
+		this.animation ??= setInterval(() => {
+			this.step++;
+			this.render();
+		}, LOADING_STEP_MS);
 	}
 
 	/** Dibuja el ítem según el modo y el estado. */
 	private render(): void {
+		this.animate();
+		// Mientras se anima, un lector de pantalla no debe leer cada cambio de dibujo.
+		this.item.accessibilityInformation = this.enabled && this.phase.kind === 'busy' ? { label: this.phase.message } : undefined;
 		if (!this.enabled) {
 			this.item.text = `$(circle-slash) ${vscode.l10n.t('Inkfill')}`;
 			this.item.tooltip = vscode.l10n.t('Inkfill is off. Click to turn it on.');
@@ -178,22 +207,22 @@ export class InkfillStatusBar implements vscode.Disposable {
 			: `${remote.host} · ${this.model.label}`;
 		const label = cloud ? vscode.l10n.t('Cloud') : localLabel;
 		const lines: string[] = [];
-		let icon = cloud ? '$(cloud)' : remote === undefined ? '$(vm)' : '$(server)';
+		let icon = cloud ? CLOUD_ICON : remote === undefined ? LOCAL_ICON : '$(server)';
 		let background: vscode.ThemeColor | undefined;
 		const phase = this.phase;
 		switch (phase.kind) {
 			case 'busy':
-				icon = '$(loading~spin)';
+				icon = loadingIcon(cloud, this.step);
 				lines.push(phase.message);
 				break;
 			case 'error':
-				icon = '$(error)';
+				icon = cloud ? CLOUD_ALERT_ICON : LOCAL_ALERT_ICON;
 				background = new vscode.ThemeColor('statusBarItem.errorBackground');
 				lines.push(phase.message);
 				break;
 			case 'warning':
 				// La nube falló o está en pausa: la sugerencia salió de Local.
-				icon = '$(warning)';
+				icon = CLOUD_ALERT_ICON;
 				background = new vscode.ThemeColor('statusBarItem.warningBackground');
 				lines.push(phase.message, vscode.l10n.t('Local answered this suggestion.'));
 				break;
@@ -204,7 +233,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 			case 'ready':
 				if (cloud && !cloudReady) {
 					// Modo Nube sin aviso aceptado o sin key: las sugerencias salen de Local.
-					icon = '$(warning)';
+					icon = CLOUD_ALERT_ICON;
 					background = new vscode.ThemeColor('statusBarItem.warningBackground');
 				}
 				lines.push(describeMode(this.modeState, this.model, remote));
