@@ -3,6 +3,8 @@
 
 /** Línea que abre o cierra un bloque de código: tres comillas invertidas, con o sin sangría. */
 const FENCE = /^\s*```/;
+/** Textos entre comillas: los paréntesis que lleven dentro no cuentan. */
+const STRINGS = /(["'])(?:\\.|(?!\1)[^\\\n])*\1|`(?:\\.|[^`\\])*`/g;
 
 /**
  * Limpia la sugerencia antes de mostrarla. Devuelve '' si no queda nada útil.
@@ -55,11 +57,12 @@ function cutAtDoubleBlankLine(text: string): string {
 function removeSuffixOverlap(text: string, suffix: string): string {
 	const suffixLines = suffix.split('\n');
 	// Resto de la línea del cursor: "a, b);" antes de ");" queda en "a, b".
-	// Solo si la parte repetida tiene algún signo, para no recortar identificadores por coincidencia.
+	// Solo si la parte repetida tiene algún signo, para no recortar identificadores por coincidencia, y si no
+	// hace falta: en "f(x)" antes de ")", el último paréntesis es el de "f(".
 	const rest = suffixLines[0].trim();
 	for (let k = rest.length; k > 0; k--) {
 		const overlap = rest.slice(0, k);
-		if (/[^\w\s]/.test(overlap) && text.endsWith(overlap)) {
+		if (/[^\w\s]/.test(overlap) && text.endsWith(overlap) && !leavesOpen(text.slice(0, -k), overlap)) {
 			return text.slice(0, -k);
 		}
 	}
@@ -70,4 +73,14 @@ function removeSuffixOverlap(text: string, suffix: string): string {
 		return text.slice(0, lastBreak);
 	}
 	return text;
+}
+
+/** Al quitar `removed` del final, `code` se queda con un paréntesis, una llave o unas comillas sin cerrar. */
+function leavesOpen(code: string, removed: string): boolean {
+	const bare = code.replace(STRINGS, '_');
+	const count = (signs: RegExp): number => bare.match(signs)?.length ?? 0;
+	return count(/[([{]/g) > count(/[)\]}]/g)
+		// "<" y "=>" también son operadores: solo importan si lo que se quita cierra un tipo o una etiqueta.
+		|| (removed.includes('>') && count(/</g) > count(/(?<![=-])>/g))
+		|| (/["'`]/.test(removed) && /["'`]/.test(bare.slice(bare.lastIndexOf('\n') + 1)));
 }

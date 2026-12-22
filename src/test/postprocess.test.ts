@@ -28,6 +28,33 @@ test('quita el resto de la línea que el modelo repite', () => {
 	assert.equal(postprocess('a, b);', ');', 'typescript'), 'a, b');
 });
 
+test('no quita un cierre que le hace falta a la sugerencia', () => {
+	const cases: [completion: string, suffix: string][] = [
+		['calc.esPar(2)', ') {\n}'],
+		['calc.sumar(5, 3)', ');'],
+		['items[0]', '];'],
+		['{ b: 1 }', ' })'],
+		['calc.esPar(4));\nconsole.log(leer("hola")', ');'],
+		['string, Array<number>', '>();'],
+		["'a'", "'b'];"],
+		['text.split("(")', ');'],
+	];
+	for (const [completion, suffix] of cases) {
+		assert.equal(postprocess(completion, suffix, 'typescript'), completion);
+	}
+});
+
+test('quita el cierre que sobra y deja el que hace falta', () => {
+	assert.equal(postprocess('f(x));', ');', 'typescript'), 'f(x)');
+	assert.equal(postprocess('f(x))', '));', 'typescript'), 'f(x)');
+	assert.equal(postprocess('isValid(user)) {', ') {', 'typescript'), 'isValid(user)');
+	assert.equal(postprocess('a);\nf(b);', ');', 'typescript'), 'a);\nf(b');
+	assert.equal(postprocess("./modulo';", "';", 'typescript'), './modulo');
+	assert.equal(postprocess('text.split("("));', ');', 'typescript'), 'text.split("(")');
+	assert.equal(postprocess(' class="a"><p>x</p></div>', '></div>', 'html'), ' class="a"><p>x</p');
+	assert.equal(postprocess("s: &'a str)", ') {', 'rust'), "s: &'a str");
+});
+
 test('quita la línea siguiente que el modelo repite', () => {
 	assert.equal(postprocess('return a + b;\n}', '\n}', 'typescript'), 'return a + b;');
 });
