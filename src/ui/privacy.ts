@@ -235,6 +235,7 @@ function describeUse(provider: ProviderId): string[] {
 		vscode.l10n.t(
 			'With the free quota, Google uses this code to improve its products, and human reviewers may read it. Do not use it with confidential or personal code.',
 		),
+		vscode.l10n.t('Google only allows people aged 18 or over to use Gemini.'),
 		vscode.l10n.t(
 			'In the European Economic Area, Switzerland and the United Kingdom, Google requires a project with billing enabled.',
 		),

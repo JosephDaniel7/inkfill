@@ -98,6 +98,7 @@
   "In Cloud mode, each time you ask for a suggestion, Inkfill sends the code around the cursor to {0}: up to {1} lines before the cursor and {2} after it ({3} characters at most), plus the file language.": "En modo Nube, cada vez que pides una sugerencia, Inkfill envía el código alrededor del cursor a {0}: hasta {1} líneas antes del cursor y {2} después ({3} caracteres como máximo), más el lenguaje del archivo.",
   "Cloudflare says it does not store this code or use it to train models, except for legal or safety reasons.": "Cloudflare dice que no guarda este código ni lo usa para entrenar modelos, salvo por motivos legales o de seguridad.",
   "With the free quota, Google uses this code to improve its products, and human reviewers may read it. Do not use it with confidential or personal code.": "Con la cuota gratuita, Google usa este código para mejorar sus productos, y pueden leerlo revisores humanos. No lo uses con código confidencial o personal.",
+  "Google only allows people aged 18 or over to use Gemini.": "Google solo permite usar Gemini a mayores de 18 años.",
   "In the European Economic Area, Switzerland and the United Kingdom, Google requires a project with billing enabled.": "En el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con la facturación activada.",
   "You are accepting this only for the current project.": "Lo aceptas solo para el proyecto actual.",
   "limit reached until {0}": "límite alcanzado hasta las {0}",
