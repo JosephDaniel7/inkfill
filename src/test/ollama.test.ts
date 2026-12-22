@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { parseEndpoint } from '../backends/endpoint';
 import { OLLAMA_MODEL, OllamaBackend, OllamaError, sameModel } from '../backends/ollama';
 import type { OllamaErrorKind, PullProgress } from '../backends/ollama';
 import type { CompletionRequest } from '../backends/types';
@@ -269,4 +270,74 @@ test('una descarga se puede cancelar', async () => {
 	}))));
 	const pulling = new OllamaBackend({ fetchFn }).pull('m', () => controller.abort(), controller.signal);
 	await assert.rejects(pulling, { name: 'AbortError' });
+});
+
+const REMOTE = 'http://192.168.1.20:11434';
+
+/** Backend con Ollama en la dirección dada y las peticiones que hace, con su dirección completa. */
+function backendAt(address: () => string, confirmed: boolean, onCall: () => void = () => {}): { backend: OllamaBackend; calls: FetchCall[] } {
+	const { fn, calls } = fakeFetch((call) => {
+		onCall();
+		return call.url.endsWith('/api/ps')
+			? json(200, { models: [{ name: OLLAMA_MODEL, size: 100, size_vram: 0 }] })
+			: json(200, { response: 'b();', models: [], status: 'success' });
+	});
+	return { backend: new OllamaBackend({ fetchFn: fn, endpoint: () => parseEndpoint(address()), confirmed: () => confirmed }), calls };
+}
+
+test('otro equipo sin confirmar no recibe ninguna petición, ni siquiera sin código', async () => {
+	const { backend, calls } = backendAt(() => REMOTE, false);
+	const blocked = isOllamaError('not-confirmed');
+	await assert.rejects(backend.complete(request, never), blocked);
+	await assert.rejects(backend.preload(never), blocked);
+	await assert.rejects(backend.listModels(never), blocked);
+	await assert.rejects(backend.hasModel('m', never), blocked);
+	await assert.rejects(backend.fitsInGpu('m', never), blocked);
+	await assert.rejects(backend.unload('m', never), blocked);
+	await assert.rejects(backend.pull('m', () => {}, never), blocked);
+	assert.equal(await backend.isAvailable(never), false);
+	assert.equal(calls.length, 0);
+});
+
+test('sin decir si está confirmado, otro equipo tampoco recibe nada', async () => {
+	const { fn, calls } = fakeFetch(() => json(200, {}));
+	const backend = new OllamaBackend({ fetchFn: fn, endpoint: () => parseEndpoint(REMOTE) });
+	await assert.rejects(backend.complete(request, never), isOllamaError('not-confirmed'));
+	assert.equal(calls.length, 0);
+});
+
+test('otro equipo confirmado recibe las peticiones en su dirección', async () => {
+	const { backend, calls } = backendAt(() => `${REMOTE}/ollama/`, true);
+	assert.equal((await backend.complete(request, never)).text, 'b();');
+	assert.deepEqual(calls.map(({ url }) => url), [`${REMOTE}/ollama/api/ps`, `${REMOTE}/ollama/api/generate`]);
+	// No sabemos si ese equipo tiene gráfica: no se dice que el modelo no cabe.
+	assert.equal(await backend.fitsInGpu(OLLAMA_MODEL, never), undefined);
+});
+
+test('el código que no puede salir del equipo no llega a otro, aunque esté confirmado', async () => {
+	const { backend, calls } = backendAt(() => REMOTE, true);
+	await assert.rejects(backend.complete({ ...request, keepHere: true }, never), isOllamaError('must-stay'));
+	assert.equal(calls.length, 0);
+	const here = backendAt(() => 'http://127.0.0.1:9999', false);
+	assert.equal((await here.backend.complete({ ...request, keepHere: true }, never)).text, 'b();');
+});
+
+test('si la dirección cambia a mitad de una petición, el código va a la que se comprobó', async () => {
+	let address = 'http://localhost:11434';
+	const { backend, calls } = backendAt(() => address, true, () => { address = REMOTE; });
+	await backend.complete({ ...request, keepHere: true }, never);
+	const sent = calls.filter(({ init }) => init.body !== undefined);
+	assert.deepEqual(sent.map(({ url }) => url), ['http://localhost:11434/api/generate']);
+});
+
+test('una dirección que no es válida no envía nada', async () => {
+	const { backend, calls } = backendAt(() => 'ftp://x', true);
+	await assert.rejects(backend.complete(request, never), isOllamaError('bad-endpoint'));
+	assert.equal(calls.length, 0);
+});
+
+test('no sigue redirecciones, que podrían llevar el código a otra dirección', async () => {
+	const { fn, calls } = fakeFetch(() => Promise.resolve(new Response(null, { status: 307, headers: { Location: 'http://example.com' } })));
+	await assert.rejects(new OllamaBackend({ fetchFn: fn }).complete(request, never), isOllamaError('http'));
+	assert.deepEqual(calls.map(({ init }) => init.redirect), ['manual']);
 });

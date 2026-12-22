@@ -172,3 +172,26 @@ test('la pausa de un proveedor no afecta a los demás', async () => {
 	assert.equal(back.reason, 'paused');
 	assert.equal(all.cloudflare.calls, 1);
 });
+
+test('Local recibe la marca de que el código no puede salir del equipo en archivos sensibles y en "solo local"', async () => {
+	const seen: (boolean | undefined)[] = [];
+	const local: Backend = {
+		...fakeBackend('local', ok('local-model')),
+		complete: async ({ keepHere }) => {
+			seen.push(keepHere);
+			return { text: 'x', model: 'local-model' };
+		},
+	};
+	const cloud = fakeBackend('cloud', fail(new CloudError('unreachable', 'sin red')));
+	const router = new Router(local, clouds({ cloudflare: cloud }));
+	for (const mode of ['local', 'cloud'] as const) {
+		await router.complete(REQUEST, { ...READY, mode, sensitive: true }, signal());
+		await router.complete(REQUEST, { ...READY, mode, localOnly: true }, signal());
+	}
+	assert.deepEqual(seen, [true, true, true, true]);
+	assert.equal(cloud.calls, 0);
+	// Un archivo normal, en Local y como respaldo de la nube.
+	await router.complete(REQUEST, { ...READY, mode: 'local' }, signal());
+	await router.complete(REQUEST, READY, signal());
+	assert.deepEqual(seen.slice(4), [false, false]);
+});

@@ -246,6 +246,18 @@ test('desactivar Inkfill mientras se carga el modelo corta la carga', async () =
 	assert.deepEqual(seen, ['loading 1.5B', `unload ${MODEL_GPU.name}`]);
 });
 
+test('si Ollama cambia de dirección, corta la carga en curso y carga el modelo en la nueva', async () => {
+	const { ollama, cancelled } = slowFirstLoad();
+	const { manager, seen } = setup({ ollama });
+	await manager.start();
+	await manager.move();
+	assert.equal(cancelled(), 1);
+	assert.deepEqual(seen, ['loading 1.5B', 'loading 1.5B', 'ready 1.5B gpu=true']);
+	await manager.move();
+	assert.equal(cancelled(), 1);
+	assert.deepEqual(seen.slice(3), ['loading 1.5B', 'ready 1.5B gpu=true']);
+});
+
 test('un cambio que pide el mismo modelo no corta su carga', async () => {
 	let finish = (): void => {};
 	const { manager, seen } = setup({ ollama: { preload: () => new Promise((resolve) => { finish = resolve; }) } });

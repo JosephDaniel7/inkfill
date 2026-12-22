@@ -19,8 +19,8 @@ import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
 import {
-	getLocalModel, getMode, getProvider, getQuality, isEnabled, selectModel, selectProvider, setEnabled, showMenu,
-	switchToCloud, toggleMode,
+	getEndpoint, getLocalModel, getMode, getProvider, getQuality, isEnabled, selectModel, selectProvider, setEnabled,
+	showMenu, switchToCloud, toggleMode,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
 import { SetupAssistant } from './ui/setup';
@@ -35,8 +35,14 @@ export function activate(context: vscode.ExtensionContext): void {
 	const lifetime = new AbortController();
 	context.subscriptions.push(log, status, privacy, { dispose: () => lifetime.abort() });
 
-	// Backends: Ollama en esta máquina y un proveedor de nube. El router elige en cada petición.
-	const ollama = new OllamaBackend({ model: () => localModel.active.name, lifetime: lifetime.signal });
+	// Backends: Ollama, en esta máquina salvo que el ajuste diga otra, y un proveedor de nube. El router elige en cada petición.
+	const ollama = new OllamaBackend({
+		model: () => localModel.active.name,
+		endpoint: getEndpoint,
+		confirmed: (endpoint) => privacy.allowsEndpoint(endpoint),
+		lifetime: lifetime.signal,
+	});
+	status.setEndpoint(getEndpoint());
 	// Las credenciales y los ajustes se leen en cada petición: un cambio vale para la siguiente.
 	const clouds: Record<ProviderId, Backend> = {
 		cloudflare: new CloudflareBackend({
@@ -117,6 +123,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const setup = new SetupAssistant({
 		ollama,
 		localModel,
+		privacy,
 		globalState: context.globalState,
 		usesLocal,
 		useCloud: () => switchToCloud(apiKey, privacy, log),
@@ -193,6 +200,13 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 			if (event.affectsConfiguration('inkfill.mode') || event.affectsConfiguration('inkfill.cloud.provider')) {
 				refreshMode();
+			}
+			if (event.affectsConfiguration('inkfill.local.endpoint')) {
+				status.setEndpoint(getEndpoint());
+				void localModel.move();
+				if (isEnabled()) {
+					void setup.checkEndpoint();
+				}
 			}
 			if (event.affectsConfiguration('inkfill.local.quality') || event.affectsConfiguration('inkfill.local.model')) {
 				void localModel.refresh();

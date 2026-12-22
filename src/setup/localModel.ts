@@ -115,6 +115,18 @@ export class LocalModelManager {
 		return this.queue;
 	}
 
+	/**
+	 * Ollama cambió de dirección: corta la carga en curso, que iba a la anterior, y carga el modelo en la nueva.
+	 * El que estaba en la anterior sale solo de la memoria tras un rato sin uso.
+	 */
+	move(): Promise<void> {
+		if (this.loading !== undefined) {
+			this.loading.cancelled = true;
+			this.options.ollama.cancelLoad();
+		}
+		return this.refresh(true);
+	}
+
 	/** Los modelos descargados; undefined si Ollama no responde. */
 	async installed(): Promise<InstalledModel[] | undefined> {
 		try {

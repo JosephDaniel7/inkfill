@@ -2,6 +2,7 @@
 // dejar de escribir. El router decide si cada petición va a Local o a la Nube.
 
 import * as vscode from 'vscode';
+import { OllamaError } from '../backends/ollama';
 import type { CloudError } from '../backends/openaiCompatible';
 import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
@@ -127,6 +128,14 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 					this.status.setReady();
 				}
 				return undefined; // Una cancelación no es un error.
+			}
+			if (err instanceof OllamaError && err.kind === 'must-stay') {
+				// Tampoco es un fallo: Ollama corre en otro equipo y este código no puede salir de aquí.
+				this.status.setBlocked(state.localOnly ? 'local-only' : 'sensitive');
+				if (!auto) {
+					this.log.info('No suggestion: this code must stay on this computer and Ollama is on another one');
+				}
+				return undefined;
 			}
 			// La barra muestra la causa; el detalle va al canal de salida (sin código del usuario).
 			this.status.setError(err);

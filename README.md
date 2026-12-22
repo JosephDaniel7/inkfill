@@ -15,10 +15,12 @@ Extensión de VS Code para autocompletar código con IA (inteligencia artificial
 
 ## Requisitos
 
-[Ollama](https://ollama.com) en marcha en `http://localhost:11434` y un modelo descargado. Si falta algo, Inkfill lo dice al arrancar y ofrece prepararlo:
+[Ollama](https://ollama.com) en marcha y un modelo descargado. Si falta algo, Inkfill lo dice al arrancar y ofrece prepararlo:
 
 - **Sin Ollama:** en Linux y WSL (Linux dentro de Windows) abre la terminal con el comando oficial de instalación ya escrito, y tú pulsas Enter. En Windows y macOS abre la página de descarga.
 - **Sin el modelo:** lo descarga Ollama, con el avance a la vista y la opción de cancelar.
+
+Si tu Ollama usa otro puerto o corre en otro equipo, escribe su dirección en `inkfill.local.endpoint`.
 
 Puedes repetir la comprobación con "Set up Local" en el menú. Si prefieres hacerlo a mano, usa `ollama pull` con el modelo que te corresponda.
 
@@ -68,12 +70,13 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 ### Privacidad
 
 - **Modo local:** tu código no sale de tu equipo. Al descargar un modelo, Inkfill solo le pasa su nombre a Ollama, que lo baja de su registro en internet.
+- **Ollama en otro equipo:** si cambias `inkfill.local.endpoint` a la dirección de otro equipo, el código alrededor del cursor sale del tuyo, también con las sugerencias automáticas. Inkfill lo explica y no envía nada hasta que aceptes esa dirección. Con `http://` el código viaja sin cifrar: úsalo solo en una red de confianza.
 - **Qué se envía en modo nube:** al pedir una sugerencia, el lenguaje del archivo y el código alrededor del cursor: por defecto, hasta 150 líneas antes y 50 después, y nunca más de 8.000 caracteres. Un archivo corto puede caber entero.
 - **Un aviso por proveedor:** aceptar uno no vale para los otros. Los de Cloudflare y OpenRouter se aceptan una vez para todos tus proyectos; el de Gemini, en cada proyecto.
 - **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
 - **OpenRouter:** con los modelos por defecto, el código llega a Google AI Studio que, según OpenRouter, guarda los datos 55 días y no entrena con ellos. Google recibe también un identificador de tu cuenta de OpenRouter convertido en un código (*hash*). Si cambias los modelos, revisa las condiciones de su proveedor.
 - **Archivos que nunca se envían:** `.env`, `.env.*`, `*.env`, `*.pem`, `*.key` y claves SSH como `id_rsa` o `id_ed25519`. Se reconocen por el nombre: una clave escrita en otro archivo sí se enviaría.
-- **Solo local:** la opción "This project: Local only" del menú impide que el código de ese proyecto vaya a la nube.
+- **Solo local:** la opción "This project: Local only" del menú impide que el código de ese proyecto vaya a la nube o a un Ollama en otro equipo.
 
 ## Ajustes
 
@@ -84,6 +87,7 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 | `inkfill.trigger` | `auto` | Cuándo sugiere en modo local: `auto`, al dejar de escribir, o `manual`, solo con `Alt+\`. En Markdown y texto plano es `manual`; puedes cambiarlo por lenguaje. |
 | `inkfill.local.quality` | `fast` | Modelo local: `fast` (Rápido) o `quality` (Calidad), si tu equipo lo tiene. |
 | `inkfill.local.model` | vacío | Nombre de un modelo de Ollama para usarlo en lugar de los recomendados. Vacío: lo elige Inkfill. |
+| `inkfill.local.endpoint` | `http://localhost:11434` | Dirección de Ollama, si usa otro puerto o corre en otro equipo. |
 | `inkfill.cloud.provider` | `cloudflare` | Proveedor que recibe tu código en modo nube: `cloudflare`, `gemini` u `openrouter`. |
 | `inkfill.cloud.models` | Gemma 4 26B y 31B gratuitas | Solo para OpenRouter: modelos, en orden de preferencia. Un modelo de pago se cobraría a tu cuenta. |
 | `inkfill.context.linesBefore` | 150 | Líneas antes del cursor que se envían al modelo (de 10 a 1000). |

@@ -9,7 +9,10 @@ import type { LocalModel } from '../setup/hardware';
 import type { CustomProblem, LocalModelManager } from '../setup/localModel';
 import { describeProgress, installStep, isOllamaInstalled, startCommand } from '../setup/ollamaInstall';
 import { describeForLog } from './log';
-import { getQuality, isEnabled, selectModel, setEnabled, setLocalModel, setQuality, useRecommended } from './menu';
+import {
+	getEndpoint, getQuality, isEnabled, selectModel, setEnabled, setLocalModel, setQuality, useDefaultEndpoint, useRecommended,
+} from './menu';
+import type { Privacy } from './privacy';
 
 /** Clave en globalState: el usuario no quiere ver el aviso al arrancar. */
 const DISMISSED_KEY = 'setup.dismissed';
@@ -21,6 +24,7 @@ const CHECK_TIMEOUT_MS = 3000;
 export interface SetupOptions {
 	ollama: Pick<OllamaBackend, 'isAvailable' | 'pull'>;
 	localModel: LocalModelManager;
+	privacy: Privacy;
 	globalState: vscode.Memento;
 	/** Las sugerencias de este proyecto salen de Local: por el modo o por "solo local". */
 	usesLocal: () => boolean;
@@ -66,6 +70,48 @@ export class SetupAssistant {
 			return;
 		}
 		await this.check(false);
+	}
+
+	/**
+	 * Comprueba la dirección de Ollama. Si no es válida, o es la de otro equipo sin confirmar, ofrece arreglarlo y
+	 * devuelve false. Hasta entonces no se le envía nada.
+	 */
+	async checkEndpoint(): Promise<boolean> {
+		const endpoint = getEndpoint();
+		if (endpoint === undefined) {
+			await ask(vscode.l10n.t(
+				'Inkfill: the Ollama address in your settings is not valid. It must look like http://192.168.1.20:11434, without a user or password.',
+			), [
+				{
+					title: vscode.l10n.t('Open Settings'),
+					run: () => vscode.commands.executeCommand('workbench.action.openSettings', 'inkfill.local.endpoint'),
+				},
+				this.defaultEndpointAction(),
+			]);
+			return false;
+		}
+		if (this.options.privacy.allowsEndpoint(endpoint)) {
+			return true;
+		}
+		await ask(vscode.l10n.t(
+			'Inkfill: Ollama is set to {0}, another computer. Nothing is sent there until you review it.', endpoint.url,
+		), [
+			{ title: vscode.l10n.t('Review'), run: () => this.reviewEndpoint() },
+			this.defaultEndpointAction(),
+		]);
+		return false;
+	}
+
+	/** Muestra el aviso de la dirección que haya ahora en el ajuste, que pudo cambiar, y sigue con la comprobación. */
+	private async reviewEndpoint(): Promise<void> {
+		const endpoint = getEndpoint();
+		if (endpoint !== undefined && await this.options.privacy.ensureEndpoint(endpoint)) {
+			await this.check(false);
+		}
+	}
+
+	private defaultEndpointAction(): Action {
+		return { title: vscode.l10n.t('Use Default Address'), run: () => useDefaultEndpoint() };
 	}
 
 	/** Ofrece descargar el modelo de Calidad, que se usa en cuanto esté listo. */
@@ -173,6 +219,9 @@ export class SetupAssistant {
 
 	private async check(startup: boolean): Promise<void> {
 		const { ollama, localModel, lifetime } = this.options;
+		if (!(await this.checkEndpoint())) {
+			return;
+		}
 		if (!(await ollama.isAvailable(AbortSignal.any([lifetime, AbortSignal.timeout(CHECK_TIMEOUT_MS)])))) {
 			await this.offerOllama(startup);
 			return;
@@ -220,6 +269,24 @@ export class SetupAssistant {
 
 	/** Ollama no responde: ofrece instalarlo o, si ya está instalado, arrancarlo. */
 	private async offerOllama(startup: boolean): Promise<void> {
+		const endpoint = getEndpoint();
+		if (endpoint !== undefined && (endpoint.remote || !endpoint.url.endsWith(':11434'))) {
+			// En otro equipo o en otro puerto, instalar o arrancar Ollama aquí no lo arreglaría.
+			await ask(
+				endpoint.remote
+					? vscode.l10n.t(
+						'Inkfill: Ollama at {0} is not responding. Check that it is running there and accepts connections from other computers.',
+						endpoint.url,
+					)
+					: vscode.l10n.t('Inkfill: Ollama at {0} is not responding.', endpoint.url),
+				[
+					{ title: vscode.l10n.t('Try Again'), run: () => this.run() },
+					this.defaultEndpointAction(),
+					...this.otherActions(startup),
+				],
+			);
+			return;
+		}
 		const { platform, env } = process;
 		if (!(await isOllamaInstalled(platform, env))) {
 			await ask(

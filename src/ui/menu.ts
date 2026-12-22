@@ -3,6 +3,8 @@
 // aviso de privacidad y tener su key.
 
 import * as vscode from 'vscode';
+import { parseEndpoint } from '../backends/endpoint';
+import type { Endpoint } from '../backends/endpoint';
 import { sameModel } from '../backends/ollama';
 import { cleanProvider, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
@@ -111,6 +113,16 @@ export function getLocalModel(): string {
 export async function setLocalModel(name: string): Promise<void> {
 	await vscode.workspace.getConfiguration('inkfill.local')
 		.update('model', name === '' ? undefined : name, vscode.ConfigurationTarget.Global);
+}
+
+/** Dirección de Ollama en el ajuste inkfill.local.endpoint; undefined si no es válida. */
+export function getEndpoint(): Endpoint | undefined {
+	return parseEndpoint(vscode.workspace.getConfiguration('inkfill.local').get('endpoint'));
+}
+
+/** Vuelve a la dirección por defecto de Ollama, en este equipo. */
+export async function useDefaultEndpoint(): Promise<void> {
+	await vscode.workspace.getConfiguration('inkfill.local').update('endpoint', undefined, vscode.ConfigurationTarget.Global);
 }
 
 /** Vuelve a los modelos recomendados. Primero la calidad: al revés, se cargaría un momento el que no toca. */
@@ -264,6 +276,9 @@ export async function showMenu(
 	const provider = getProvider();
 	const { name } = PROVIDERS[provider];
 	const hasKey = await apiKey.has(provider);
+	const endpoint = getEndpoint();
+	// Undefined si Ollama corre en este equipo.
+	const otherComputer = endpoint?.remote === true ? endpoint.host : undefined;
 	const items: MenuItem[] = [];
 	if (mode === 'local') {
 		items.push({
@@ -281,7 +296,9 @@ export async function showMenu(
 		}
 		items.push({
 			label: `$(vm) ${vscode.l10n.t('Switch to Local')}`,
-			detail: vscode.l10n.t('Suggestions from Ollama on this machine. Nothing leaves your computer.'),
+			detail: otherComputer === undefined
+				? vscode.l10n.t('Suggestions from Ollama on this machine. Nothing leaves your computer.')
+				: vscode.l10n.t('Suggestions from Ollama on {0}. The code around the cursor is sent there.', otherComputer),
 			run: () => switchToLocal(log),
 		});
 	}
@@ -317,7 +334,9 @@ export async function showMenu(
 	items.push({
 		label: `$(lock) ${vscode.l10n.t('This project: Local only')}`,
 		description: privacy.localOnly ? vscode.l10n.t('On') : vscode.l10n.t('Off'),
-		detail: vscode.l10n.t('Its code is never sent to the cloud, even in Cloud mode.'),
+		detail: otherComputer === undefined
+			? vscode.l10n.t('Its code is never sent to the cloud, even in Cloud mode.')
+			: vscode.l10n.t('Its code never leaves this computer. With Ollama on {0}, that means no suggestions.', otherComputer),
 		run: () => privacy.toggleLocalOnly(),
 	});
 	items.push({

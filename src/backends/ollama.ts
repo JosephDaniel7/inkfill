@@ -1,10 +1,10 @@
 // Backend local: Ollama con FIM nativo (POST /api/generate con prompt + suffix).
 // También descarga, carga y libera modelos. Sin dependencias: solo fetch nativo. No importa vscode.
 
+import { DEFAULT_ENDPOINT } from './endpoint';
+import type { Endpoint } from './endpoint';
 import type { Backend, Completion, CompletionRequest } from './types';
 
-/** Dirección local de Ollama (por ahora, fija). */
-export const OLLAMA_ENDPOINT = 'http://localhost:11434';
 /** Variante base de Qwen2.5-Coder (no instruct): su plantilla arma el FIM. */
 export const OLLAMA_MODEL = 'qwen2.5-coder:1.5b-base-q8_0';
 /** Mantiene el modelo cargado 30 minutos para no recargarlo en cada sugerencia. */
@@ -12,7 +12,12 @@ const KEEP_ALIVE = '30m';
 /** Contexto fijo: debe ser igual en la carga y en cada petición, o Ollama recarga el modelo. */
 const NUM_CTX = 4096;
 
-export type OllamaErrorKind = 'unreachable' | 'model-not-found' | 'http' | 'bad-response' | 'download-failed';
+export type OllamaErrorKind =
+	| 'unreachable' | 'model-not-found' | 'http' | 'bad-response' | 'download-failed'
+	/** La dirección no es válida, o es la de otro equipo que el usuario no ha confirmado. */
+	| 'bad-endpoint' | 'not-confirmed'
+	/** Ollama corre en otro equipo y ese código no puede salir de este. */
+	| 'must-stay';
 
 /** Error con tipo: la interfaz decide qué mensaje mostrar según `kind`. */
 export class OllamaError extends Error {
@@ -28,6 +33,10 @@ export class OllamaError extends Error {
 export interface OllamaOptions {
 	/** Modelo de las sugerencias. Se lee en cada petición: un cambio vale para la siguiente. */
 	model?: () => string;
+	/** Dirección de Ollama; undefined si la del ajuste no es válida. También se lee en cada petición. */
+	endpoint?: () => Endpoint | undefined;
+	/** El usuario aceptó enviar su código a ese otro equipo. Sin confirmar, no se le envía ninguna petición. */
+	confirmed?: (endpoint: Endpoint) => boolean;
 	/** Se aborta cuando la extensión se cierra. Corta la carga del modelo, que no depende de cada petición. */
 	lifetime?: AbortSignal;
 	/** El fetch que se usa; las pruebas pasan uno falso. */
@@ -92,7 +101,7 @@ export class OllamaBackend implements Backend {
 	/** GET /api/version: responde si Ollama está en marcha. No envía datos. */
 	async isAvailable(signal: AbortSignal): Promise<boolean> {
 		try {
-			return (await this.fetch('/api/version', { signal })).ok;
+			return (await this.fetch(this.target(), '/api/version', { signal })).ok;
 		} catch {
 			return false;
 		}
@@ -111,6 +120,11 @@ export class OllamaBackend implements Backend {
 	/** Pide la sugerencia: prompt = código antes del cursor, suffix = código después. */
 	async complete(req: CompletionRequest, signal: AbortSignal): Promise<Completion> {
 		const { model } = this;
+		// Se lee una vez: el código va a la misma dirección que se comprueba aquí, aunque el ajuste cambie mientras tanto.
+		const target = this.target();
+		if (target.remote && req.keepHere === true) {
+			throw new OllamaError('must-stay', 'This code must stay on this computer');
+		}
 		// Si la petición cargara el modelo, cancelarla cortaría la carga: quien teclea sin parar nunca lo tendría listo.
 		if (this.loading?.model === model || !(await this.isLoaded(model, signal))) {
 			await orAbort(this.load(model), signal);
@@ -129,7 +143,7 @@ export class OllamaBackend implements Backend {
 			suffix: req.suffix,
 			keep_alive: KEEP_ALIVE,
 			options,
-		}, signal);
+		}, signal, target);
 		if (typeof data.response !== 'string') {
 			throw new OllamaError('bad-response', 'Ollama response has no text');
 		}
@@ -167,9 +181,12 @@ export class OllamaBackend implements Backend {
 
 	/**
 	 * GET /api/ps: dice si un modelo cargado cabe entero en la gráfica; si no, parte va a la CPU y es más lento.
-	 * Devuelve undefined si no está cargado. No envía datos.
+	 * Devuelve undefined si no está cargado o si Ollama corre en otro equipo, que puede no tener gráfica. No envía datos.
 	 */
 	async fitsInGpu(model: string, signal: AbortSignal): Promise<boolean | undefined> {
+		if (this.target().remote) {
+			return undefined;
+		}
 		const entry = await this.findModel('/api/ps', model, signal);
 		if (typeof entry?.size !== 'number' || typeof entry.size_vram !== 'number') {
 			return undefined;
@@ -253,16 +270,21 @@ export class OllamaBackend implements Backend {
 	}
 
 	/** POST /api/generate con la respuesta en un solo JSON. */
-	private async generate(body: RequestBody, signal: AbortSignal): Promise<GenerateResponse> {
-		const res = await this.request('/api/generate', { ...body, stream: false }, signal);
+	private async generate(body: RequestBody, signal: AbortSignal, target = this.target()): Promise<GenerateResponse> {
+		const res = await this.request('/api/generate', { ...body, stream: false }, signal, target);
 		return ((await readJson(res, signal)) ?? {}) as GenerateResponse;
 	}
 
 	/** GET o, si hay `body`, POST. Convierte los fallos en OllamaError; una cancelación se propaga tal cual. */
-	private async request(path: string, body: RequestBody | undefined, signal: AbortSignal): Promise<Response> {
+	private async request(
+		path: string,
+		body: RequestBody | undefined,
+		signal: AbortSignal,
+		target = this.target(),
+	): Promise<Response> {
 		let res: Response;
 		try {
-			res = await this.fetch(path, body === undefined ? { signal } : {
+			res = await this.fetch(target, path, body === undefined ? { signal } : {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(body),
@@ -272,7 +294,7 @@ export class OllamaBackend implements Backend {
 			if (signal.aborted) {
 				throw err;
 			}
-			throw new OllamaError('unreachable', `Cannot connect to ${OLLAMA_ENDPOINT}`);
+			throw new OllamaError('unreachable', `Cannot connect to ${target.url}`);
 		}
 		if (res.status === 404 && body !== undefined) {
 			throw new OllamaError('model-not-found', `Model ${body.model} not found`);
@@ -283,8 +305,22 @@ export class OllamaBackend implements Backend {
 		return res;
 	}
 
-	private fetch(path: string, init: RequestInit): Promise<Response> {
-		return (this.options.fetchFn ?? fetch)(`${OLLAMA_ENDPOINT}${path}`, init);
+	/** Adónde va una petición. Falla si la dirección no es válida o es otro equipo sin confirmar. */
+	private target(): Endpoint {
+		const { endpoint = () => DEFAULT_ENDPOINT, confirmed } = this.options;
+		const target = endpoint();
+		if (target === undefined) {
+			throw new OllamaError('bad-endpoint', 'The Ollama address is not valid');
+		}
+		if (target.remote && confirmed?.(target) !== true) {
+			throw new OllamaError('not-confirmed', 'Ollama is set to another computer that is not confirmed');
+		}
+		return target;
+	}
+
+	/** Todas las peticiones pasan por aquí. No sigue redirecciones: llevarían el código a una dirección sin confirmar. */
+	private fetch({ url }: Endpoint, path: string, init: RequestInit): Promise<Response> {
+		return (this.options.fetchFn ?? fetch)(`${url}${path}`, { ...init, redirect: 'manual' });
 	}
 }
 
@@ -329,7 +365,7 @@ async function* readJsonLines(res: Response, signal: AbortSignal): AsyncGenerato
 		if (signal.aborted || err instanceof OllamaError) {
 			throw err;
 		}
-		throw new OllamaError('unreachable', `Lost the connection to ${OLLAMA_ENDPOINT}`);
+		throw new OllamaError('unreachable', 'Lost the connection to Ollama');
 	}
 	yield* parseLine(pending);
 }

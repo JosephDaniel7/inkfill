@@ -4,7 +4,9 @@
 
 import * as vscode from 'vscode';
 import type { CloudError } from '../backends/openaiCompatible';
-import { OLLAMA_ENDPOINT, OllamaError } from '../backends/ollama';
+import { DEFAULT_ENDPOINT } from '../backends/endpoint';
+import type { Endpoint } from '../backends/endpoint';
+import { OllamaError } from '../backends/ollama';
 import { OPENROUTER_PRIVACY_URL } from '../backends/openrouter';
 import { DEFAULT_PROVIDER, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
@@ -37,6 +39,8 @@ type Phase =
 	| { kind: 'ready'; note?: string }
 	| { kind: 'busy'; message: string }
 	| { kind: 'warning'; message: string }
+	/** No se pidió la sugerencia para que el código no saliera del equipo. */
+	| { kind: 'blocked'; message: string }
 	| { kind: 'error'; message: string };
 
 export class InkfillStatusBar implements vscode.Disposable {
@@ -48,6 +52,8 @@ export class InkfillStatusBar implements vscode.Disposable {
 	/** Modelo local en uso y si parte de él corre en la CPU por falta de memoria en la gráfica. */
 	private model: LocalModel = MODEL_GPU;
 	private partlyOnCpu = false;
+	/** Dirección de Ollama; undefined si la del ajuste no es válida. */
+	private endpoint: Endpoint | undefined = DEFAULT_ENDPOINT;
 	private phase: Phase = { kind: 'ready' };
 	private last: LastSuggestion | undefined;
 
@@ -70,9 +76,15 @@ export class InkfillStatusBar implements vscode.Disposable {
 	setMode(state: ModeState): void {
 		this.modeState = state;
 		// Un aviso de la nube deja de valer cuando cambia el modo, el proveedor, la privacidad o la key.
-		if (this.phase.kind === 'warning') {
+		if (this.phase.kind === 'warning' || this.phase.kind === 'blocked') {
 			this.phase = { kind: 'ready' };
 		}
+		this.render();
+	}
+
+	/** Actualiza la dirección de Ollama. Si es la de otro equipo, la barra dice cuál. */
+	setEndpoint(endpoint: Endpoint | undefined): void {
+		this.endpoint = endpoint;
 		this.render();
 	}
 
@@ -121,9 +133,18 @@ export class InkfillStatusBar implements vscode.Disposable {
 		this.render();
 	}
 
+	/** Ollama corre en otro equipo y este código no puede salir de aquí: no hubo sugerencia. */
+	setBlocked(reason: 'local-only' | 'sensitive'): void {
+		const message = reason === 'local-only'
+			? vscode.l10n.t('This project is set to Local only and Ollama is on another computer, so its code was not sent.')
+			: vscode.l10n.t('This file is sensitive and Ollama is on another computer, so its code was not sent.');
+		this.phase = { kind: 'blocked', message };
+		this.render();
+	}
+
 	/** Error: el tooltip explica la causa. */
 	setError(err: unknown): void {
-		this.phase = { kind: 'error', message: describeError(err, this.model) };
+		this.phase = { kind: 'error', message: describeError(err, this.model, this.endpoint) };
 		this.render();
 	}
 
@@ -142,9 +163,14 @@ export class InkfillStatusBar implements vscode.Disposable {
 		const { mode, localOnly, cloudReady } = this.modeState;
 		// Con "solo local", el código de este proyecto no va a la nube: la barra muestra Local.
 		const cloud = mode === 'cloud' && !localOnly;
-		const label = cloud ? vscode.l10n.t('Cloud') : vscode.l10n.t('Local · {0}', this.model.label);
+		const remote = this.endpoint?.remote === true ? this.endpoint : undefined;
+		// Con Ollama en otro equipo no dice "Local": el código sale de este.
+		const localLabel = remote === undefined
+			? vscode.l10n.t('Local · {0}', this.model.label)
+			: `${remote.host} · ${this.model.label}`;
+		const label = cloud ? vscode.l10n.t('Cloud') : localLabel;
 		const lines: string[] = [];
-		let icon = cloud ? '$(cloud)' : '$(vm)';
+		let icon = cloud ? '$(cloud)' : remote === undefined ? '$(vm)' : '$(server)';
 		let background: vscode.ThemeColor | undefined;
 		const phase = this.phase;
 		switch (phase.kind) {
@@ -163,13 +189,17 @@ export class InkfillStatusBar implements vscode.Disposable {
 				background = new vscode.ThemeColor('statusBarItem.warningBackground');
 				lines.push(phase.message, vscode.l10n.t('Local answered this suggestion.'));
 				break;
+			case 'blocked':
+				icon = '$(lock)';
+				lines.push(phase.message);
+				break;
 			case 'ready':
 				if (cloud && !cloudReady) {
 					// Modo Nube sin aviso aceptado o sin key: las sugerencias salen de Local.
 					icon = '$(warning)';
 					background = new vscode.ThemeColor('statusBarItem.warningBackground');
 				}
-				lines.push(describeMode(this.modeState, this.model));
+				lines.push(describeMode(this.modeState, this.model, remote));
 				if (!cloud && this.partlyOnCpu) {
 					lines.push(vscode.l10n.t('The model does not fit in the graphics card, so suggestions are slower.'));
 				}
@@ -188,8 +218,19 @@ export class InkfillStatusBar implements vscode.Disposable {
 	}
 }
 
-/** Primera línea del tooltip en reposo: de dónde salen las sugerencias. */
-function describeMode({ mode, provider, localOnly, cloudReady }: ModeState, model: LocalModel): string {
+/** Primera línea del tooltip en reposo: de dónde salen las sugerencias. `remote` es el otro equipo donde corre Ollama, si lo hay. */
+function describeMode({ mode, provider, localOnly, cloudReady }: ModeState, model: LocalModel, remote?: Endpoint): string {
+	if (localOnly && remote !== undefined) {
+		return vscode.l10n.t(
+			'Inkfill: this project is set to Local only and Ollama is on another computer ({0}), so there are no suggestions here.',
+			remote.url,
+		);
+	}
+	if (mode === 'local' && remote !== undefined) {
+		return remote.encrypted
+			? vscode.l10n.t('Inkfill: Ollama at {0} ({1}). The code around the cursor is sent there.', remote.url, model.name)
+			: vscode.l10n.t('Inkfill: Ollama at {0} ({1}). The code around the cursor is sent there, unencrypted.', remote.url, model.name);
+	}
 	if (mode === 'local') {
 		return vscode.l10n.t('Inkfill: Local (Ollama, {0})', model.name);
 	}
@@ -236,11 +277,23 @@ function describeCloudError(provider: ProviderId, err: CloudError): string {
 }
 
 /** Mensaje para cada tipo de error. Nunca incluye código del usuario. */
-function describeError(err: unknown, model: LocalModel): string {
+function describeError(err: unknown, model: LocalModel, endpoint: Endpoint | undefined): string {
 	if (err instanceof OllamaError) {
 		switch (err.kind) {
 			case 'unreachable':
-				return vscode.l10n.t("Can't reach Ollama at {0}. Is it running? Try: ollama serve", OLLAMA_ENDPOINT);
+				return endpoint?.remote === true
+					? vscode.l10n.t(
+						"Can't reach Ollama at {0}. Check that it is running there and accepts connections from other computers.",
+						endpoint.url,
+					)
+					: vscode.l10n.t("Can't reach Ollama at {0}. Is it running? Try: ollama serve", endpoint?.url ?? '');
+			case 'bad-endpoint':
+				return vscode.l10n.t('The Ollama address in your settings is not valid. Fix it with "Set up Local" in the Inkfill menu.');
+			case 'not-confirmed':
+				return vscode.l10n.t(
+					'Ollama is set to {0}, another computer. Nothing is sent there until you accept it: choose "Set up Local" in the Inkfill menu.',
+					endpoint?.url ?? '',
+				);
 			case 'model-not-found':
 				return vscode.l10n.t('Ollama does not have the model {0}. Download it with: ollama pull {0}', model.name);
 			case 'http':

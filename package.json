@@ -75,6 +75,12 @@
           "scope": "machine",
           "description": "Name of the Ollama model to use instead of the recommended ones, for example starcoder2:3b. It must be downloaded and able to fill in code. Leave it empty to let Inkfill choose. You can pick one from the Inkfill menu."
         },
+        "inkfill.local.endpoint": {
+          "type": "string",
+          "default": "http://localhost:11434",
+          "scope": "machine",
+          "description": "Address of Ollama. Change it if Ollama uses another port or runs on another computer. With another computer, the code around the cursor leaves yours, so Inkfill asks you to accept it first. Sensitive files and projects set to Local only are never sent there."
+        },
         "inkfill.cloud.provider": {
           "type": "string",
           "enum": [

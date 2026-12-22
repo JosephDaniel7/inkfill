@@ -87,7 +87,7 @@ export class Router {
 		const { provider } = state;
 		const route = decideRoute(state, this.now(), this.pausedUntil(provider));
 		if (route.target === 'local') {
-			return { ...(await this.local.complete(req, signal)), backend: 'local', reason: route.reason };
+			return this.askLocal(req, state, route.reason, signal);
 		}
 		try {
 			return { ...(await this.clouds[provider].complete(req, signal)), backend: 'cloud' };
@@ -104,7 +104,18 @@ export class Router {
 			}
 			onFallback(cloudError);
 			// Respaldo automático de Nube a Local.
-			return { ...(await this.local.complete(req, signal)), backend: 'local', reason: 'fallback' };
+			return this.askLocal(req, state, 'fallback', signal);
 		}
+	}
+
+	/** Pide la sugerencia a Local. Marca el código que no puede salir del equipo, por si Ollama corre en otro. */
+	private async askLocal(
+		req: CompletionRequest,
+		{ localOnly, sensitive }: RouteState,
+		reason: LocalReason,
+		signal: AbortSignal,
+	): Promise<RoutedCompletion> {
+		const completion = await this.local.complete({ ...req, keepHere: localOnly || sensitive }, signal);
+		return { ...completion, backend: 'local', reason };
 	}
 }

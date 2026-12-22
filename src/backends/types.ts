@@ -12,6 +12,8 @@ export interface CompletionRequest {
 	maxTokens: number;
 	/** Secuencias de parada; vacía si no hay. */
 	stop: string[];
+	/** Este código no puede salir del equipo: ni a la nube ni a un Ollama que corra en otro. */
+	keepHere?: boolean;
 }
 
 /** Lo que devuelve un backend: el texto sugerido y el modelo que lo generó. */
