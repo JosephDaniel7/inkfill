@@ -1,14 +1,18 @@
-// Proveedor de sugerencias en línea (el texto en gris). Por ahora solo responde al disparo manual (Alt+\).
-// El router decide si cada petición va a Local o a la Nube.
+// Proveedor de sugerencias en línea (el texto en gris). Responde a Alt+\ y, en Local, también al
+// dejar de escribir. El router decide si cada petición va a Local o a la Nube.
 
 import * as vscode from 'vscode';
+import { OLLAMA_MODEL } from '../backends/ollama';
 import type { CloudError } from '../backends/openaiCompatible';
 import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
 import type { CompletionRequest } from '../backends/types';
 import type { RoutedCompletion, Router, RouteState } from '../router';
 import { describeForLog } from '../ui/log';
+import { getTrigger } from '../ui/menu';
 import type { InkfillStatusBar } from '../ui/statusBar';
+import { AUTO_DELAY_MS, shouldSuggest, waitForPause } from './auto';
+import { SuggestionCache } from './cache';
 import { computeStop } from './stop';
 import { postprocess } from './postprocess';
 import {
@@ -27,6 +31,10 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 	private readonly routeState: RouteStateFn;
 	private readonly status: InkfillStatusBar;
 	private readonly log: vscode.LogOutputChannel;
+	/** Sugerencias de Local ya generadas. Solo la usa el modo automático: Alt+\ siempre pide una nueva. */
+	private readonly cache = new SuggestionCache();
+	/** Último fallo del modo automático, para no registrar el mismo en cada pausa. */
+	private lastAutoFailure: string | undefined;
 
 	constructor(router: Router, routeState: RouteStateFn, status: InkfillStatusBar, log: vscode.LogOutputChannel) {
 		this.router = router;
@@ -41,70 +49,109 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		context: vscode.InlineCompletionContext,
 		token: vscode.CancellationToken,
 	): Promise<vscode.InlineCompletionItem[] | undefined> {
-		// Solo disparo manual (Alt+\). El disparo automático llegará más adelante.
-		if (context.triggerKind !== vscode.InlineCompletionTriggerKind.Invoke || token.isCancellationRequested) {
+		if (token.isCancellationRequested) {
+			return undefined;
+		}
+		// Todo lo del documento se lee antes del primer await, porque después podría haber cambiado.
+		const request = buildRequest(document, position);
+		const { prefix, suffix } = request;
+		const restOfLine = document.lineAt(position.line).text.slice(position.character);
+		const state = await this.routeState(document);
+		if (token.isCancellationRequested) {
 			return undefined;
 		}
 
-		// Ventana de contexto: ajustes inkfill.context.* más el tope interno de caracteres.
-		const config = vscode.workspace.getConfiguration('inkfill.context', document);
-		const { startLine, endLine } = lineWindow(
-			position.line,
-			document.lineCount,
-			clampSetting(config.get('linesBefore'), LINES_BEFORE),
-			clampSetting(config.get('linesAfter'), LINES_AFTER),
-		);
-		const prefix = clampPrefix(
-			document.getText(new vscode.Range(startLine, 0, position.line, position.character)),
-			MAX_PREFIX_CHARS,
-		);
-		const suffix = clampSuffix(
-			document.getText(new vscode.Range(position, document.lineAt(endLine).range.end)),
-			MAX_SUFFIX_CHARS,
-		);
-		const request: CompletionRequest = {
-			prefix,
-			suffix,
-			languageId: document.languageId,
-			maxTokens: MAX_TOKENS,
-			stop: computeStop(suffix),
-		};
-		const state = await this.routeState(document);
+		// Automático (al dejar de escribir) o manual (Alt+\).
+		const auto = context.triggerKind === vscode.InlineCompletionTriggerKind.Automatic;
+		if (auto) {
+			const allowed = shouldSuggest({
+				mode: state.mode,
+				localOnly: state.localOnly,
+				trigger: getTrigger(document),
+				suggestOpen: context.selectedCompletionInfo !== undefined,
+				restOfLine,
+			});
+			if (!allowed) {
+				return undefined;
+			}
+			const cached = this.cache.get({ model: OLLAMA_MODEL, prefix, suffix });
+			if (cached !== undefined) {
+				this.log.debug(`Suggestion reused from memory (${cached.length} chars)`);
+				return [inlineItem(cached, position)];
+			}
+		}
 
 		// Cancelación: si VS Code cancela (por ejemplo, porque sigues escribiendo), se aborta la petición.
 		const controller = new AbortController();
 		const subscription = token.onCancellationRequested(() => controller.abort());
-		this.status.setBusy('generating');
-		const started = performance.now();
 		let cloudError: CloudError | undefined;
 		try {
+			if (auto && !(await waitForPause(AUTO_DELAY_MS, controller.signal))) {
+				return undefined;
+			}
+			// En automático la barra no muestra "generando": parpadearía en cada pausa.
+			if (!auto) {
+				this.status.setBusy('generating');
+			}
+			const started = performance.now();
+			// La ruta sale de `state`, el mismo estado que se comprobó arriba: si el automático vio Local,
+			// la petición va a Local aunque el modo cambie durante la espera.
 			const result = await this.router.complete(request, state, controller.signal, (err) => {
 				cloudError = err;
 				this.log.warn(`${PROVIDERS[state.provider].name} failed, Local answers: ${describeForLog(err)}`);
 			});
 			const ms = Math.round(performance.now() - started);
+			this.lastAutoFailure = undefined;
 			this.showResult(result, ms, state.provider, cloudError);
 			const text = postprocess(result.text, suffix, document.languageId, result.truncated === true);
-			// Solo datos de diagnóstico: de dónde salió, el modelo, el tiempo y el tamaño, nunca el texto.
-			const via = result.reason === undefined ? result.backend : `${result.backend}, ${result.reason}`;
-			const cut = result.truncated === true ? ', token limit reached' : '';
-			this.log.info(`Suggestion from ${result.model} (${via}) in ${ms} ms (${text.length} chars${cut})`);
+			if (result.backend === 'local') {
+				this.cache.set({ model: result.model, prefix, suffix }, text);
+			}
+			this.logResult(result, ms, text.length, auto);
 			if (token.isCancellationRequested || text === '') {
 				return undefined;
 			}
-			return [new vscode.InlineCompletionItem(text, new vscode.Range(position, position))];
+			return [inlineItem(text, position)];
 		} catch (err) {
 			if (controller.signal.aborted) {
-				this.status.setReady();
+				if (!auto) {
+					this.status.setReady();
+				}
 				return undefined; // Una cancelación no es un error.
 			}
 			// La barra muestra la causa; el detalle va al canal de salida (sin código del usuario).
 			this.status.setError(err);
-			this.log.error(`Suggestion failed: ${describeForLog(err)}`);
+			this.logFailure(describeForLog(err), auto);
 			return undefined;
 		} finally {
 			subscription.dispose();
 		}
+	}
+
+	/**
+	 * Registra solo datos de diagnóstico: de dónde salió, el modelo, el tiempo y el tamaño, nunca el texto.
+	 * En automático usa el nivel debug, que VS Code no muestra por defecto, porque hay una por cada pausa.
+	 */
+	private logResult(result: RoutedCompletion, ms: number, chars: number, auto: boolean): void {
+		const via = result.reason === undefined ? result.backend : `${result.backend}, ${result.reason}`;
+		const cut = result.truncated === true ? ', token limit reached' : '';
+		const message = `Suggestion from ${result.model} (${via}) in ${ms} ms (${chars} chars${cut})`;
+		if (auto) {
+			this.log.debug(`${message}, automatic`);
+		} else {
+			this.log.info(message);
+		}
+	}
+
+	/** Registra un fallo. En automático, uno que se repite se registra solo la primera vez. */
+	private logFailure(description: string, auto: boolean): void {
+		if (auto && description === this.lastAutoFailure) {
+			return;
+		}
+		if (auto) {
+			this.lastAutoFailure = description;
+		}
+		this.log.error(`Suggestion failed: ${description}`);
 	}
 
 	/** Muestra en la barra de dónde salió la sugerencia y, si la nube falló, por qué. */
@@ -125,4 +172,29 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 			this.status.setReady(last);
 		}
 	}
+}
+
+/** Petición con el código alrededor del cursor: ajustes inkfill.context.* más el tope interno de caracteres. */
+function buildRequest(document: vscode.TextDocument, position: vscode.Position): CompletionRequest {
+	const config = vscode.workspace.getConfiguration('inkfill.context', document);
+	const { startLine, endLine } = lineWindow(
+		position.line,
+		document.lineCount,
+		clampSetting(config.get('linesBefore'), LINES_BEFORE),
+		clampSetting(config.get('linesAfter'), LINES_AFTER),
+	);
+	const prefix = clampPrefix(
+		document.getText(new vscode.Range(startLine, 0, position.line, position.character)),
+		MAX_PREFIX_CHARS,
+	);
+	const suffix = clampSuffix(
+		document.getText(new vscode.Range(position, document.lineAt(endLine).range.end)),
+		MAX_SUFFIX_CHARS,
+	);
+	return { prefix, suffix, languageId: document.languageId, maxTokens: MAX_TOKENS, stop: computeStop(suffix) };
+}
+
+/** Sugerencia que se inserta en el cursor sin reemplazar nada. */
+function inlineItem(text: string, position: vscode.Position): vscode.InlineCompletionItem {
+	return new vscode.InlineCompletionItem(text, new vscode.Range(position, position));
 }

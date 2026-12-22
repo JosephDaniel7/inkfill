@@ -1,6 +1,6 @@
-// Menú de Inkfill (clic en la barra de estado), cambio de modo y elección del proveedor de nube.
-// Son ajustes de usuario (inkfill.mode e inkfill.cloud.provider); para usar un proveedor hay que
-// aceptar su aviso de privacidad y tener su key.
+// Menú de Inkfill (clic en la barra de estado): cambio de modo, sugerencias automáticas y elección del
+// proveedor de nube. Guarda ajustes de usuario (inkfill.mode, inkfill.trigger e inkfill.cloud.provider);
+// para usar un proveedor hay que aceptar su aviso de privacidad y tener su key.
 
 import * as vscode from 'vscode';
 import { cleanProvider, PROVIDERS } from '../backends/providers';
@@ -9,6 +9,7 @@ import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
 
 export type Mode = 'local' | 'cloud';
+export type Trigger = 'auto' | 'manual';
 
 /** Modo elegido en el ajuste inkfill.mode. Cualquier otro valor cuenta como Local. */
 export function getMode(): Mode {
@@ -18,6 +19,11 @@ export function getMode(): Mode {
 /** Proveedor de nube elegido en el ajuste inkfill.cloud.provider. */
 export function getProvider(): ProviderId {
 	return cleanProvider(vscode.workspace.getConfiguration('inkfill.cloud').get('provider'));
+}
+
+/** Ajuste inkfill.trigger, que puede cambiar por lenguaje. Sin documento, el valor general. */
+export function getTrigger(document: vscode.TextDocument | null = null): Trigger {
+	return vscode.workspace.getConfiguration('inkfill', document).get('trigger') === 'manual' ? 'manual' : 'auto';
 }
 
 /** Muestra el aviso del proveedor si falta aceptarlo y pide su key si no hay. False si el usuario cancela. */
@@ -57,6 +63,13 @@ export async function switchToLocal(log: vscode.LogOutputChannel): Promise<void>
 /** Alterna entre Local y Nube (comando de la paleta). */
 export function toggleMode(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
 	return getMode() === 'cloud' ? switchToLocal(log) : switchToCloud(apiKey, privacy, log);
+}
+
+/** Activa o desactiva las sugerencias automáticas. No cambia lo que esté ajustado para un lenguaje concreto. */
+async function toggleTrigger(log: vscode.LogOutputChannel): Promise<void> {
+	const trigger: Trigger = getTrigger() === 'auto' ? 'manual' : 'auto';
+	await vscode.workspace.getConfiguration('inkfill').update('trigger', trigger, vscode.ConfigurationTarget.Global);
+	log.info(`Trigger: ${trigger}`);
 }
 
 /** Qué hace cada proveedor con el código, para elegir con esa información a la vista. */
@@ -131,6 +144,12 @@ export async function showMenu(apiKey: ApiKeyStore, privacy: Privacy, log: vscod
 			run: () => switchToLocal(log),
 		});
 	}
+	items.push({
+		label: `$(zap) ${vscode.l10n.t('Automatic suggestions')}`,
+		description: getTrigger() === 'auto' ? vscode.l10n.t('On') : vscode.l10n.t('Off'),
+		detail: vscode.l10n.t('Local suggests when you stop typing. In Cloud mode, only the shortcut (Alt+\\) asks for a suggestion.'),
+		run: () => toggleTrigger(log),
+	});
 	items.push({
 		label: `$(server) ${vscode.l10n.t('Cloud provider: {0}', name)}`,
 		detail: describeProvider(provider),

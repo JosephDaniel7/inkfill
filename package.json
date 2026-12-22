@@ -31,6 +31,20 @@
           "scope": "application",
           "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the API key."
         },
+        "inkfill.trigger": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "manual"
+          ],
+          "enumDescriptions": [
+            "Local suggests when you stop typing. In Cloud mode, only the shortcut asks for a suggestion.",
+            "Suggestions only appear when you ask for them with the shortcut."
+          ],
+          "default": "auto",
+          "scope": "language-overridable",
+          "description": "When suggestions appear. The shortcut (Alt+\\) always works. Markdown and plain text use manual by default; you can change it for each language."
+        },
         "inkfill.cloud.provider": {
           "type": "string",
           "enum": [
@@ -78,6 +92,14 @@
           "maximum": 500,
           "description": "Lines after the cursor sent to the model."
         }
+      }
+    },
+    "configurationDefaults": {
+      "[markdown]": {
+        "inkfill.trigger": "manual"
+      },
+      "[plaintext]": {
+        "inkfill.trigger": "manual"
       }
     },
     "keybindings": [
