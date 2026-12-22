@@ -151,6 +151,15 @@ test('si la carga falló, al actualizar lo intenta de nuevo; si fue bien, no', a
 	assert.deepEqual(seen, ['loading 1.5B', 'failed 1.5B', 'loading 1.5B', 'ready 1.5B gpu=true']);
 });
 
+test('si se pide, carga de nuevo el modelo en uso, por si Ollama se reinició', async () => {
+	const { manager, seen } = setup();
+	await manager.start();
+	await manager.refresh();
+	assert.equal(seen.filter((line) => line.startsWith('preload')).length, 1);
+	await manager.refresh(true);
+	assert.deepEqual(seen.slice(3), ['loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
+});
+
 test('un fallo al liberar el modelo anterior no impide el cambio', async () => {
 	const { manager, set, seen } = setup({ ollama: { unload: async () => { throw new Error('fallo'); } } });
 	await manager.start();

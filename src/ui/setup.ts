@@ -149,8 +149,8 @@ export class SetupAssistant {
 		if (startup) {
 			return;
 		}
-		// Carga el modelo si antes no se pudo. Si falta el de Calidad o su licencia, el aviso sale de aquí.
-		await localModel.refresh();
+		// Carga el modelo antes de decir que está listo, por si Ollama se reinició. Si falta el de Calidad o su licencia, el aviso sale de aquí.
+		await localModel.refresh(true);
 		if (qualityMissing || (wantsQuality && !this.hasLicense(quality))) {
 			return;
 		}

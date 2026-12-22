@@ -75,14 +75,15 @@ export class LocalModelManager {
 
 	/**
 	 * Aplica el ajuste actual. Si el modelo cambia, libera el anterior y carga el nuevo; si es el mismo,
-	 * solo lo carga si la vez anterior falló (por ejemplo, porque faltaba descargarlo). Nunca falla.
+	 * solo lo carga si la vez anterior falló (por ejemplo, porque faltaba descargarlo). Con `reload` lo carga
+	 * siempre: Ollama pudo reiniciarse y olvidarlo; si aún lo tiene en memoria, es inmediato. Nunca falla.
 	 */
-	refresh(): Promise<void> {
+	refresh(reload = false): Promise<void> {
 		const change = async (): Promise<void> => {
 			const next = await this.choose();
 			const previous = this.current;
 			if (next.name === previous.name) {
-				if (!this.loaded) {
+				if (reload || !this.loaded) {
 					await this.load();
 				}
 				return;
