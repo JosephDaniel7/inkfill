@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { DEFAULT_ENDPOINT, parseEndpoint } from '../backends/endpoint';
 
 test('sin dirección usa la de este equipo', () => {
-	for (const value of [undefined, null, '', '  ', 'http://localhost:11434', 'http://localhost:11434/', 'localhost']) {
+	for (const value of [undefined, null, '', '  ', 'http://localhost:11434', 'http://localhost:11434/', 'localhost', 'http://localhost']) {
 		assert.deepEqual(parseEndpoint(value), DEFAULT_ENDPOINT, String(value));
 	}
 });
@@ -30,7 +30,11 @@ test('sin "http://" ni puerto, los completa', () => {
 	assert.equal(parseEndpoint('gpu-box:8080')?.url, 'http://gpu-box:8080');
 	assert.equal(parseEndpoint('gpu-box:8080/ollama/')?.url, 'http://gpu-box:8080/ollama');
 	assert.equal(parseEndpoint('[::1]')?.url, 'http://[::1]:11434');
-	// Con "http://" o "https://" vale el puerto habitual de la web, como en cualquier dirección.
+	assert.equal(parseEndpoint('http://192.168.1.20')?.url, 'http://192.168.1.20:11434');
+	assert.equal(parseEndpoint('http://[::1]/')?.url, 'http://[::1]:11434');
+	// El puerto escrito se respeta, y con https vale el habitual de la web.
+	assert.equal(parseEndpoint('http://gpu-box:80')?.url, 'http://gpu-box');
+	assert.equal(parseEndpoint('gpu-box:80')?.url, 'http://gpu-box');
 	assert.equal(parseEndpoint('https://ollama.example.com')?.url, 'https://ollama.example.com');
 });
 

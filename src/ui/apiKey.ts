@@ -17,7 +17,7 @@ const KEY_IDS: Readonly<Record<ProviderId, string>> = {
 };
 /** El ID de cuenta de Cloudflare no es secreto, pero identifica la cuenta: tampoco va a los ajustes. */
 const ACCOUNT_ID = 'cloudflare.accountId';
-const SECRET_IDS = new Set([...Object.values(KEY_IDS), ACCOUNT_ID]);
+const PROVIDER_IDS = Object.keys(KEY_IDS) as ProviderId[];
 
 export class ApiKeyStore {
 	private readonly secrets: vscode.SecretStorage;
@@ -26,6 +26,8 @@ export class ApiKeyStore {
 	private readonly lifetime: AbortSignal;
 	/** Inicio de sesión en curso: uno nuevo lo cancela. */
 	private login: AbortController | undefined;
+	/** El almacén falló la última vez: así se registra una vez y no en cada sugerencia. */
+	private unreadable = false;
 
 	constructor(secrets: vscode.SecretStorage, log: vscode.LogOutputChannel, lifetime: AbortSignal) {
 		this.secrets = secrets;
@@ -43,19 +45,30 @@ export class ApiKeyStore {
 		return this.secrets.get(ACCOUNT_ID);
 	}
 
-	/** Están todas las credenciales del proveedor. Cloudflare necesita la key y el ID de cuenta. */
+	/**
+	 * Están todas las credenciales del proveedor. Cloudflare necesita la key y el ID de cuenta. Si el almacén no se
+	 * puede leer, es como si no estuvieran: Local no las necesita y sigue funcionando.
+	 */
 	async has(provider: ProviderId): Promise<boolean> {
-		if ((await this.get(provider)) === undefined) {
+		try {
+			const saved = await Promise.all([this.get(provider), provider === 'cloudflare' ? this.getAccountId() : '']);
+			this.unreadable = false;
+			return !saved.includes(undefined);
+		} catch (err) {
+			if (!this.unreadable) {
+				this.unreadable = true;
+				this.log.error(`Cannot read the API key: ${describeForLog(err)}`);
+			}
 			return false;
 		}
-		return provider !== 'cloudflare' || (await this.getAccountId()) !== undefined;
 	}
 
-	/** Avisa cuando una credencial se guarda o se borra, también desde otra ventana. */
-	onDidChange(listener: () => void): vscode.Disposable {
-		return this.secrets.onDidChange((event) => {
-			if (SECRET_IDS.has(event.key)) {
-				listener();
+	/** Avisa cuando una credencial de un proveedor se guarda o se borra, también desde otra ventana. */
+	onDidChange(listener: (provider: ProviderId) => void): vscode.Disposable {
+		return this.secrets.onDidChange(({ key }) => {
+			const provider = key === ACCOUNT_ID ? 'cloudflare' : PROVIDER_IDS.find((id) => KEY_IDS[id] === key);
+			if (provider !== undefined) {
+				listener(provider);
 			}
 		});
 	}

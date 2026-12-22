@@ -246,6 +246,20 @@ test('tras dos fallos seguidos por no responder, el proveedor queda en pausa y L
 	assert.equal(await ask(), 'paused');
 });
 
+test('al cambiar la key se quita la pausa de ese proveedor, no la de los demás', async () => {
+	const now = 1_000_000;
+	const limit = new CloudError('rate-limited', 'HTTP 429', 429, now + 8 * 3_600_000);
+	const all = clouds({ cloudflare: fakeBackend('cloud', fail(limit)), gemini: fakeBackend('cloud', fail(limit)) });
+	const router = new Router(fakeBackend('local', ok('local-model')), all, () => now);
+	await router.complete(REQUEST, READY, signal());
+	await router.complete(REQUEST, { ...READY, provider: 'gemini' }, signal());
+	router.resume('cloudflare');
+	assert.equal(router.pausedUntil('cloudflare'), 0);
+	assert.equal(router.pausedUntil('gemini'), limit.retryAt);
+	assert.equal((await router.complete(REQUEST, READY, signal())).reason, 'fallback');
+	assert.equal(all.cloudflare.calls, 2);
+});
+
 test('los fallos que no son por no responder no cuentan para la pausa', async () => {
 	const errors = [new CloudError('timeout', 'x'), new CloudError('unauthorized', 'x'), new CloudError('timeout', 'x')];
 	const cloud = fakeBackend('cloud', async () => { throw errors.shift(); });

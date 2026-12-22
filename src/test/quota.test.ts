@@ -107,6 +107,20 @@ test('OpenRouter: sin key no se conecta, y lo de ayer no vale para hoy', async (
 	assert.equal(quota.get('openrouter'), undefined);
 });
 
+test('OpenRouter: si una consulta falla queda lo último que dijo, salvo que cambie la key', async () => {
+	const answers = [() => json(200, keyInfo({ remaining: 37, limit: 50 })), () => Promise.reject(new TypeError('sin red'))];
+	const { fn, calls } = fakeFetch(() => (answers.shift() ?? (() => json(307, {})))());
+	const { quota } = setup({ fetchFn: fn });
+	for (let i = 0; i < 3; i++) {
+		await quota.refresh('openrouter');
+		assert.deepEqual(quota.get('openrouter'), { kind: 'remaining', remaining: 37, limit: 50 });
+	}
+	// Tampoco sigue redirecciones: llevarían la petición a otra dirección.
+	assert.deepEqual(calls.map(({ init }) => init.redirect), ['manual', 'manual', 'manual']);
+	quota.forget('openrouter');
+	assert.equal(quota.get('openrouter'), undefined);
+});
+
 test('OpenRouter: al cerrar la extensión se corta la consulta', async () => {
 	const lifetime = new AbortController();
 	const { quota } = setup({ fetchFn: hangingFetch().fn, lifetime: lifetime.signal });

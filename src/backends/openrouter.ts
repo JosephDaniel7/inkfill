@@ -12,7 +12,7 @@ export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 export const OPENROUTER_PRIVACY_URL = 'https://openrouter.ai/settings/privacy';
 
 /**
- * Modelos gratuitos por defecto, revisados el 2026-12-11. Deben coincidir con el valor por defecto
+ * Modelos gratuitos por defecto, revisados el 2026-12-21. Deben coincidir con el valor por defecto
  * de inkfill.cloud.models en package.json. No se incluyen:
  * - los de NVIDIA, porque sus condiciones prohíben usar en producción el código generado;
  * - los que siempre razonan antes de responder, porque gastan pensando el máximo de tokens;

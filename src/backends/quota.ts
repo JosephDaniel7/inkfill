@@ -88,7 +88,7 @@ export class QuotaTracker {
 
 	/**
 	 * Pregunta la cuota a OpenRouter (GET /api/v1/key). Solo envía la key, nada de código. Con los demás proveedores
-	 * no hace nada. Nunca falla: si no se puede saber, la cuota queda sin mostrar.
+	 * no hace nada. Nunca falla: si no se puede saber, queda lo último que dijo hoy.
 	 */
 	async refresh(provider: ProviderId): Promise<void> {
 		if (provider !== 'openrouter') {
@@ -96,8 +96,17 @@ export class QuotaTracker {
 		}
 		const day = this.dayOf(provider);
 		const quota = await this.askOpenRouter().catch(() => undefined);
-		this.openRouter = quota === undefined ? undefined : { day, quota };
+		if (quota !== undefined) {
+			this.openRouter = { day, quota };
+		}
 		this.options.onChange();
+	}
+
+	/** Olvida lo que dijo un proveedor: con otra key ya no vale. Lo que se cuenta en este equipo se conserva. */
+	forget(provider: ProviderId): void {
+		if (provider === 'openrouter') {
+			this.openRouter = undefined;
+		}
 	}
 
 	private async askOpenRouter(): Promise<Quota | undefined> {
@@ -109,6 +118,7 @@ export class QuotaTracker {
 		const res = await fetchFn(`${OPENROUTER_BASE_URL}/key`, {
 			headers: { Authorization: `Bearer ${key}` },
 			signal: AbortSignal.any([lifetime, AbortSignal.timeout(REFRESH_TIMEOUT_MS)]),
+			redirect: 'manual',
 		});
 		if (!res.ok) {
 			return undefined;

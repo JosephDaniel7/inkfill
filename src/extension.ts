@@ -201,15 +201,12 @@ export function activate(context: vscode.ExtensionContext): void {
 	// cuando cambian los ajustes, el aviso, "solo local" o la key.
 	const refreshMode = (): void => {
 		const provider = getProvider();
-		apiKey.has(provider).then(
-			(hasKey) => status.setMode({
-				mode: getMode(),
-				provider,
-				localOnly: privacy.localOnly,
-				cloudReady: privacy.hasConsent(provider) && hasKey,
-			}),
-			(err: unknown) => log.error(`Cannot read the API key: ${describeForLog(err)}`),
-		);
+		void apiKey.has(provider).then((hasKey) => status.setMode({
+			mode: getMode(),
+			provider,
+			localOnly: privacy.localOnly,
+			cloudReady: privacy.hasConsent(provider) && hasKey,
+		}));
 	};
 	refreshMode();
 	let enabled = isEnabled();
@@ -237,7 +234,12 @@ export function activate(context: vscode.ExtensionContext): void {
 			}
 		}),
 		privacy.onDidChange(refreshMode),
-		apiKey.onDidChange(refreshMode),
+		apiKey.onDidChange((provider) => {
+			// Lo que se sabía era de la key anterior: su límite y su cuota.
+			router.resume(provider);
+			quota.forget(provider);
+			refreshMode();
+		}),
 	);
 
 	// Lo que decide la ruta de cada petición: modo, aviso, "solo local", archivo sensible y key.

@@ -82,6 +82,12 @@ export class Router {
 		return this.paused.get(provider) ?? 0;
 	}
 
+	/** Quita la pausa de un proveedor: con otra key, el límite de la anterior ya no cuenta. */
+	resume(provider: ProviderId): void {
+		this.paused.delete(provider);
+		this.misses.delete(provider);
+	}
+
 	/**
 	 * Pide la sugerencia al backend que toque. Si la nube falla, llama a `onFallback` con el error
 	 * y responde Local. La cancelación de VS Code se propaga sin respaldo.

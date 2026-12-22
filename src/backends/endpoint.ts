@@ -14,6 +14,7 @@ export interface Endpoint {
 
 /** Puerto de Ollama si la dirección no lo dice. */
 const DEFAULT_PORT = '11434';
+const SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
 
 export const DEFAULT_ENDPOINT: Endpoint = {
 	url: `http://localhost:${DEFAULT_PORT}`, host: 'localhost', remote: false, encrypted: false,
@@ -21,8 +22,8 @@ export const DEFAULT_ENDPOINT: Endpoint = {
 
 /**
  * Lee la dirección del ajuste; vacía es la de por defecto. Admite que falte "http://", como en
- * "192.168.1.20:11434". Devuelve undefined si no es válida o si lleva usuario y contraseña, que no deben
- * guardarse en los ajustes.
+ * "192.168.1.20:11434". Si no dice el puerto usa el de Ollama, salvo con https, donde suele haber un servidor web
+ * delante. Devuelve undefined si no es válida o si lleva usuario y contraseña, que no deben guardarse en los ajustes.
  */
 export function parseEndpoint(value: unknown): Endpoint | undefined {
 	const text = typeof value === 'string' ? value.trim() : value ?? '';
@@ -32,10 +33,10 @@ export function parseEndpoint(value: unknown): Endpoint | undefined {
 	if (typeof text !== 'string') {
 		return undefined;
 	}
-	const hasScheme = /^[a-z][a-z\d+.-]*:\/\//i.test(text);
+	const address = text.replace(SCHEME, '');
 	let url: URL;
 	try {
-		url = new URL(hasScheme ? text : `http://${text}`);
+		url = new URL(address === text ? `http://${text}` : text);
 	} catch {
 		return undefined;
 	}
@@ -43,7 +44,8 @@ export function parseEndpoint(value: unknown): Endpoint | undefined {
 	if ((protocol !== 'http:' && protocol !== 'https:') || [username, password, search, hash].some((part) => part !== '')) {
 		return undefined;
 	}
-	if (!hasScheme && !/^[^/]*:\d+(\/|$)/.test(text)) {
+	// URL borra el puerto 80 de las direcciones http, así que se mira en el texto.
+	if (protocol === 'http:' && !/^[^/]*:\d+(\/|$)/.test(address)) {
 		url.port = DEFAULT_PORT;
 	}
 	return {

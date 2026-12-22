@@ -1,6 +1,7 @@
 // Backend local: Ollama con FIM nativo (POST /api/generate con prompt + suffix).
 // También descarga, carga y libera modelos. Sin dependencias: solo fetch nativo. No importa vscode.
 
+import { fitContext } from '../completion/context';
 import { DEFAULT_ENDPOINT } from './endpoint';
 import type { Endpoint } from './endpoint';
 import type { Backend, Completion, CompletionRequest } from './types';
@@ -11,6 +12,8 @@ export const OLLAMA_MODEL = 'qwen2.5-coder:1.5b-base-q8_0';
 const KEEP_ALIVE = '30m';
 /** Contexto fijo: debe ser igual en la carga y en cada petición, o Ollama recarga el modelo. */
 const NUM_CTX = 4096;
+/** Tokens de código que se envían como mucho. Deja sitio a la respuesta y margen, porque se calculan a ojo. */
+const MAX_INPUT_TOKENS = 3400;
 
 export type OllamaErrorKind =
 	| 'unreachable' | 'model-not-found' | 'http' | 'bad-response' | 'download-failed'
@@ -137,10 +140,11 @@ export class OllamaBackend implements Backend {
 		if (req.stop.length > 0) {
 			options.stop = req.stop;
 		}
+		const { otherFiles, prefix, suffix } = fitContext({ ...req, otherFiles: req.otherFiles ?? '' }, MAX_INPUT_TOKENS);
 		const data = await this.generate({
 			model,
-			prompt: (req.otherFiles ?? '') + req.prefix,
-			suffix: req.suffix,
+			prompt: otherFiles + prefix,
+			suffix,
 			keep_alive: KEEP_ALIVE,
 			options,
 		}, signal, target);

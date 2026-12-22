@@ -59,6 +59,8 @@ export class InkfillStatusBar implements vscode.Disposable {
 	/** Dirección de Ollama; undefined si la del ajuste no es válida. */
 	private endpoint: Endpoint | undefined = DEFAULT_ENDPOINT;
 	private phase: Phase = { kind: 'ready' };
+	/** El modelo se está cargando, aunque ahora se muestre otra cosa. */
+	private loading = false;
 	private last: LastSuggestion | undefined;
 	/** Cómo va hoy la cuota del proveedor elegido; se lee al dibujar, porque caduca con el día. */
 	private quota: () => string | undefined = () => undefined;
@@ -112,6 +114,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 
 	/** Cargando el modelo o generando una sugerencia. */
 	setBusy(reason: 'loading' | 'generating'): void {
+		this.loading ||= reason === 'loading';
 		const message = reason === 'loading'
 			? vscode.l10n.t('Inkfill: loading {0}…', this.model.name)
 			: vscode.l10n.t('Inkfill: generating a suggestion…');
@@ -124,8 +127,18 @@ export class InkfillStatusBar implements vscode.Disposable {
 		if (last !== undefined) {
 			this.last = last;
 		}
+		this.loading = false;
 		this.phase = { kind: 'ready', note };
 		this.render();
+	}
+
+	/** Se canceló la sugerencia. Si el modelo aún se está cargando, vuelve a decirlo. */
+	setCancelled(): void {
+		if (this.loading) {
+			this.setBusy('loading');
+		} else {
+			this.setReady();
+		}
 	}
 
 	/** La nube falló y respondió Local: aviso con la causa. */
@@ -159,6 +172,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 
 	/** Error: el tooltip explica la causa. */
 	setError(err: unknown): void {
+		this.loading = false;
 		this.phase = { kind: 'error', message: describeError(err, this.model, this.endpoint) };
 		this.render();
 	}
