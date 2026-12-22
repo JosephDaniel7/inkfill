@@ -15,10 +15,15 @@ export interface QuotaView {
 	text: () => string | undefined;
 }
 
+/** La hora de un momento, como se escribe en el idioma de VS Code. */
+export function formatTime(ms: number): string {
+	return new Date(ms).toLocaleTimeString(vscode.env.language, { timeStyle: 'short' });
+}
+
 /** Cómo va hoy la cuota de un proveedor. `pausedUntil` es la hora hasta la que está en pausa por un límite. */
 export function describeQuota(quota: Quota | undefined, pausedUntil: number): string | undefined {
 	if (pausedUntil - Date.now() > LONG_PAUSE_MS) {
-		return vscode.l10n.t('limit reached until {0}', new Date(pausedUntil).toLocaleTimeString());
+		return vscode.l10n.t('limit reached until {0}', formatTime(pausedUntil));
 	}
 	switch (quota?.kind) {
 		case undefined:

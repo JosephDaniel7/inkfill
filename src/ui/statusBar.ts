@@ -14,6 +14,7 @@ import { MODEL_GPU } from '../setup/hardware';
 import type { LocalModel } from '../setup/hardware';
 import { CLOUD_ALERT_ICON, CLOUD_ICON, loadingIcon, LOADING_STEPS, LOCAL_ALERT_ICON, LOCAL_ICON } from './icons';
 import type { Mode } from './menu';
+import { formatTime } from './quota';
 
 /** Donde Google muestra si un proyecto necesita verificación o tiene otro problema. */
 const GEMINI_PROJECTS_URL = 'https://aistudio.google.com/projects';
@@ -151,11 +152,10 @@ export class InkfillStatusBar implements vscode.Disposable {
 	/** El proveedor está en pausa por un límite o porque no responde: aviso con la hora en que vuelve. */
 	setPaused(provider: ProviderId, until: number, last: LastSuggestion): void {
 		this.last = last;
-		const time = new Date(until).toLocaleTimeString();
 		const message = vscode.l10n.t(
 			'{0} is not answering or its limit was reached: Inkfill uses Local until {1}.',
 			PROVIDERS[provider].name,
-			time,
+			formatTime(until),
 		);
 		this.phase = { kind: 'warning', message };
 		this.render();

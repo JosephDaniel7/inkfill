@@ -1,7 +1,7 @@
 {
   "name": "inkfill",
   "displayName": "Inkfill",
-  "description": "Autocompletado de código con IA: local primero (Ollama) y nube opcional.",
+  "description": "%description%",
   "version": "0.0.1",
   "engines": {
     "vscode": "^1.146.0"
@@ -13,6 +13,7 @@
     "onStartupFinished"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
   "contributes": {
     "configuration": {
       "title": "Inkfill",
@@ -24,18 +25,18 @@
             "cloud"
           ],
           "enumDescriptions": [
-            "Suggestions from Ollama on this machine. Nothing leaves your computer.",
-            "Suggestions from the provider in inkfill.cloud.provider. Sends it the code around the cursor; if it fails, Local answers."
+            "%config.mode.local%",
+            "%config.mode.cloud%"
           ],
           "default": "local",
           "scope": "application",
-          "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the API key."
+          "description": "%config.mode%"
         },
         "inkfill.enabled": {
           "type": "boolean",
           "default": true,
           "scope": "language-overridable",
-          "description": "Turns Inkfill on or off. When it is off there are no suggestions, not even with the shortcut, and the local model leaves memory. You can also turn it off only for some languages."
+          "description": "%config.enabled%"
         },
         "inkfill.trigger": {
           "type": "string",
@@ -44,12 +45,12 @@
             "manual"
           ],
           "enumDescriptions": [
-            "Local suggests when you stop typing. In Cloud mode, only the shortcut asks for a suggestion.",
-            "Suggestions only appear when you ask for them with the shortcut."
+            "%config.trigger.auto%",
+            "%config.trigger.manual%"
           ],
           "default": "auto",
           "scope": "language-overridable",
-          "description": "When suggestions appear. The shortcut (Alt+\\) always works. Markdown and plain text use manual by default; you can change it for each language."
+          "description": "%config.trigger%"
         },
         "inkfill.local.quality": {
           "type": "string",
@@ -58,28 +59,28 @@
             "quality"
           ],
           "enumItemLabels": [
-            "Fast",
-            "Quality"
+            "%config.local.quality.fast.label%",
+            "%config.local.quality.quality.label%"
           ],
           "enumDescriptions": [
-            "The recommended model for this computer.",
-            "A larger model: usually better suggestions, but slower. Only if it fits in the graphics card. With 6 GB cards it is Qwen2.5-Coder 3B, whose license only covers research or evaluation."
+            "%config.local.quality.fast%",
+            "%config.local.quality.quality%"
           ],
           "default": "fast",
           "scope": "application",
-          "description": "Local model used by Ollama. Inkfill picks each one from the memory of your computer and its graphics card."
+          "description": "%config.local.quality%"
         },
         "inkfill.local.model": {
           "type": "string",
           "default": "",
           "scope": "machine",
-          "description": "Name of the Ollama model to use instead of the recommended ones, for example starcoder2:3b. It must be downloaded and able to fill in code. Leave it empty to let Inkfill choose. You can pick one from the Inkfill menu."
+          "description": "%config.local.model%"
         },
         "inkfill.local.endpoint": {
           "type": "string",
           "default": "http://localhost:11434",
           "scope": "machine",
-          "description": "Address of Ollama. Change it if Ollama uses another port or runs on another computer. With another computer, the code around the cursor leaves yours, so Inkfill asks you to accept it first. Sensitive files and projects set to Local only are never sent there."
+          "description": "%config.local.endpoint%"
         },
         "inkfill.cloud.provider": {
           "type": "string",
@@ -94,13 +95,13 @@
             "OpenRouter"
           ],
           "enumDescriptions": [
-            "Free daily quota. Cloudflare says it does not store your code or train models with it.",
-            "Free quota, only for non-confidential code: Google uses it to improve its products.",
-            "Free models, often busy. Some model providers may store your code or train with it."
+            "%config.cloud.provider.cloudflare%",
+            "%config.cloud.provider.gemini%",
+            "%config.cloud.provider.openrouter%"
           ],
           "default": "cloudflare",
           "scope": "application",
-          "description": "Provider that receives your code in Cloud mode. Each one has its own privacy notice and API key; change it from the Inkfill item in the status bar."
+          "description": "%config.cloud.provider%"
         },
         "inkfill.cloud.models": {
           "type": "array",
@@ -112,7 +113,7 @@
             "google/gemma-4-31b-it:free"
           ],
           "scope": "application",
-          "description": "OpenRouter models, in order of preference: if one fails, OpenRouter tries the next. Keep only free models (such as those ending in :free): a paid model would be charged to your account."
+          "description": "%config.cloud.models%"
         },
         "inkfill.context.linesBefore": {
           "type": "integer",
@@ -120,7 +121,7 @@
           "minimum": 10,
           "maximum": 1000,
           "scope": "application",
-          "description": "Lines before the cursor sent to the model."
+          "description": "%config.context.linesBefore%"
         },
         "inkfill.context.linesAfter": {
           "type": "integer",
@@ -128,7 +129,7 @@
           "minimum": 0,
           "maximum": 500,
           "scope": "application",
-          "description": "Lines after the cursor sent to the model."
+          "description": "%config.context.linesAfter%"
         },
         "inkfill.context.otherFiles": {
           "type": "string",
@@ -138,18 +139,18 @@
             "off"
           ],
           "enumItemLabels": [
-            "Automatic",
-            "On",
-            "Off"
+            "%config.context.otherFiles.auto.label%",
+            "%config.context.otherFiles.on.label%",
+            "%config.context.otherFiles.off.label%"
           ],
           "enumDescriptions": [
-            "Only when Ollama runs on this computer and it has a supported graphics card.",
-            "Always. Without a graphics card, suggestions can be much slower.",
-            "Never."
+            "%config.context.otherFiles.auto%",
+            "%config.context.otherFiles.on%",
+            "%config.context.otherFiles.off%"
           ],
           "default": "auto",
           "scope": "machine",
-          "description": "Also give the local model fragments of the other files open in the same project, so it knows what is defined there. They are never sent to the cloud, and sensitive files are never used."
+          "description": "%config.context.otherFiles%"
         }
       }
     },
@@ -170,112 +171,112 @@
     ],
     "icons": {
       "inkfill-local": {
-        "description": "Inkfill: Local",
+        "description": "%icon.local%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E001"
         }
       },
       "inkfill-cloud": {
-        "description": "Inkfill: Cloud",
+        "description": "%icon.cloud%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E002"
         }
       },
       "inkfill-local-0": {
-        "description": "Inkfill: Local, loading (1 of 6)",
+        "description": "%icon.local-0%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E003"
         }
       },
       "inkfill-local-1": {
-        "description": "Inkfill: Local, loading (2 of 6)",
+        "description": "%icon.local-1%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E004"
         }
       },
       "inkfill-local-2": {
-        "description": "Inkfill: Local, loading (3 of 6)",
+        "description": "%icon.local-2%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E005"
         }
       },
       "inkfill-local-3": {
-        "description": "Inkfill: Local, loading (4 of 6)",
+        "description": "%icon.local-3%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E006"
         }
       },
       "inkfill-local-4": {
-        "description": "Inkfill: Local, loading (5 of 6)",
+        "description": "%icon.local-4%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E007"
         }
       },
       "inkfill-local-5": {
-        "description": "Inkfill: Local, loading (6 of 6)",
+        "description": "%icon.local-5%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E008"
         }
       },
       "inkfill-cloud-0": {
-        "description": "Inkfill: Cloud, loading (1 of 6)",
+        "description": "%icon.cloud-0%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E009"
         }
       },
       "inkfill-cloud-1": {
-        "description": "Inkfill: Cloud, loading (2 of 6)",
+        "description": "%icon.cloud-1%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00A"
         }
       },
       "inkfill-cloud-2": {
-        "description": "Inkfill: Cloud, loading (3 of 6)",
+        "description": "%icon.cloud-2%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00B"
         }
       },
       "inkfill-cloud-3": {
-        "description": "Inkfill: Cloud, loading (4 of 6)",
+        "description": "%icon.cloud-3%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00C"
         }
       },
       "inkfill-cloud-4": {
-        "description": "Inkfill: Cloud, loading (5 of 6)",
+        "description": "%icon.cloud-4%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00D"
         }
       },
       "inkfill-cloud-5": {
-        "description": "Inkfill: Cloud, loading (6 of 6)",
+        "description": "%icon.cloud-5%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00E"
         }
       },
       "inkfill-local-alert": {
-        "description": "Inkfill: Local, problem",
+        "description": "%icon.local-alert%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E00F"
         }
       },
       "inkfill-cloud-alert": {
-        "description": "Inkfill: Cloud, problem",
+        "description": "%icon.cloud-alert%",
         "default": {
           "fontPath": "./media/inkfill-icons.woff",
           "fontCharacter": "\\E010"
@@ -285,57 +286,57 @@
     "commands": [
       {
         "command": "inkfill.selectProvider",
-        "title": "Select Cloud Provider",
+        "title": "%command.selectProvider%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.setApiKey",
-        "title": "Set Cloud API Key",
+        "title": "%command.setApiKey%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.toggleLocalOnly",
-        "title": "Toggle Local Only for This Project",
+        "title": "%command.toggleLocalOnly%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.showMenu",
-        "title": "Show Menu",
+        "title": "%command.showMenu%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.toggleEnabled",
-        "title": "Turn On or Off",
+        "title": "%command.toggleEnabled%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.toggleMode",
-        "title": "Switch Between Local and Cloud",
+        "title": "%command.toggleMode%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.setup",
-        "title": "Set Up Local (Ollama and Model)",
+        "title": "%command.setup%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.selectModel",
-        "title": "Select Local Model",
+        "title": "%command.selectModel%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.removeApiKey",
-        "title": "Remove Cloud API Key",
+        "title": "%command.removeApiKey%",
         "category": "Inkfill"
       },
       {
         "command": "inkfill.dev.simulateQuotaExhausted",
-        "title": "Simulate Cloud Quota Exhausted",
+        "title": "%command.dev.simulateQuotaExhausted%",
         "category": "Inkfill (dev)"
       },
       {
         "command": "inkfill.dev.resetPrivacyNotice",
-        "title": "Reset Privacy Notice",
+        "title": "%command.dev.resetPrivacyNotice%",
         "category": "Inkfill (dev)"
       }
     ],
