@@ -1,0 +1,35 @@
+# Pruebas automáticas en Linux, Windows y macOS. No usan Ollama, la nube ni ninguna clave.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Solo lectura: el flujo no puede cambiar nada en el repositorio.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      # Si un sistema falla, los demás terminan igual: así se ve si el fallo es solo de uno.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Instalar las dependencias de desarrollo
+        run: npm ci
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Tipos, estilo y empaquetado
+        run: npm run compile
