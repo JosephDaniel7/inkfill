@@ -3,7 +3,7 @@
 // Sin dependencias: solo fetch nativo. No importa vscode.
 
 import { kindFromStatus, OpenAICompatibleBackend } from './openaiCompatible';
-import type { CloudErrorKind, ServiceError } from './openaiCompatible';
+import type { CloudErrorKind, Meter, ServiceError } from './openaiCompatible';
 import type { CompletionRequest } from './types';
 
 /** URL base de la API de Gemini compatible con OpenAI. */
@@ -18,6 +18,8 @@ export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export interface GeminiOptions {
 	/** Lee la key de SecretStorage; undefined si no hay. */
 	getApiKey: () => Promise<string | undefined>;
+	/** Lleva la cuenta de la cuota. */
+	meter?: Meter;
 	timeoutMs?: number;
 	fetchFn?: typeof fetch;
 }

@@ -91,6 +91,14 @@ export function parseRetryAt(headers: Headers, now: number): number {
 	return now + DEFAULT_RETRY_MS;
 }
 
+/** Recibe lo que gasta cada petición, para llevar la cuenta de la cuota. */
+export interface Meter {
+	/** El servicio recibió una petición, aunque después fallara o se cancelara. */
+	request(): void;
+	/** Tokens leídos y generados, según el servicio. */
+	tokens(input: number, output: number): void;
+}
+
 export interface OpenAICompatibleOptions {
 	/** Identificador, por ejemplo "openrouter". Es lo que nombran los errores de conexión. */
 	id: string;
@@ -105,6 +113,7 @@ export interface OpenAICompatibleOptions {
 	getApiKey: () => Promise<string | undefined>;
 	/** Encabezados adicionales, por ejemplo los de atribución. */
 	headers?: Record<string, string>;
+	meter?: Meter;
 	/** Tiempo máximo por petición, en milisegundos. */
 	timeoutMs?: number;
 	/** El fetch que se usa; las pruebas pasan uno falso. */
@@ -115,7 +124,7 @@ export interface OpenAICompatibleOptions {
 interface ChatResponse {
 	model?: unknown;
 	choices?: { message?: { content?: unknown }; finish_reason?: unknown; error?: unknown }[];
-	usage?: { completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
+	usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
 }
 
 /** Error que describe el servicio en el cuerpo de la respuesta. */
@@ -156,7 +165,7 @@ export class OpenAICompatibleBackend implements Backend {
 		const timeoutMs = this.options.timeoutMs ?? CLOUD_TIMEOUT_MS;
 		const timeout = AbortSignal.timeout(timeoutMs);
 		const combined = AbortSignal.any([signal, timeout]);
-		const fetchFn = this.options.fetchFn ?? fetch;
+		const { fetchFn = fetch, meter } = this.options;
 
 		let res: Response;
 		try {
@@ -171,10 +180,15 @@ export class OpenAICompatibleBackend implements Backend {
 				signal: combined,
 			});
 		} catch (err) {
+			if (combined.aborted) {
+				// Se canceló o tardó demasiado, pero ya estaba enviada: puede contar en la cuota.
+				meter?.request();
+			}
 			// Nombra el servicio y no la URL, que puede llevar datos de la cuenta y acabar en el registro.
 			const unreachable = new CloudError('unreachable', `Cannot connect to ${this.id}`);
 			throw failure(err, signal, timeout, timeoutMs, unreachable);
 		}
+		meter?.request();
 		if (!res.ok) {
 			throw this.httpError(res.status, await readError(res), res.headers);
 		}
@@ -189,6 +203,10 @@ export class OpenAICompatibleBackend implements Backend {
 		const bodyError = findError(data) ?? findError(data.choices?.[0]);
 		if (bodyError !== undefined) {
 			throw this.httpError(bodyError.code ?? 500, bodyError, res.headers);
+		}
+		const { prompt_tokens: input, completion_tokens: output } = data.usage ?? {};
+		if (typeof input === 'number' && typeof output === 'number') {
+			meter?.tokens(input, output);
 		}
 		const choice = data.choices?.[0];
 		const text = choice?.message?.content;

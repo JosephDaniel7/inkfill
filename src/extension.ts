@@ -6,7 +6,9 @@ import { GeminiBackend } from './backends/gemini';
 import { CloudError } from './backends/openaiCompatible';
 import { OllamaBackend } from './backends/ollama';
 import { cleanModelList, OpenRouterBackend } from './backends/openrouter';
+import { PROVIDERS } from './backends/providers';
 import type { ProviderId } from './backends/providers';
+import { QuotaTracker } from './backends/quota';
 import { SimulatedFailureBackend } from './backends/simulated';
 import type { Backend } from './backends/types';
 import { OtherFiles } from './completion/otherFiles';
@@ -24,6 +26,7 @@ import {
 	showMenu, switchToCloud, toggleMode,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
+import { describeQuota } from './ui/quota';
 import { SetupAssistant } from './ui/setup';
 import { InkfillStatusBar } from './ui/statusBar';
 
@@ -44,16 +47,31 @@ export function activate(context: vscode.ExtensionContext): void {
 		lifetime: lifetime.signal,
 	});
 	status.setEndpoint(getEndpoint());
+	// Cuota de la nube: cada backend informa de lo que gasta.
+	const quota = new QuotaTracker({
+		storage: context.globalState,
+		getOpenRouterKey: () => apiKey.get('openrouter'),
+		onChange: () => {
+			status.setQuota(quotaText);
+			const text = quotaText();
+			if (text !== undefined) {
+				log.debug(`${PROVIDERS[getProvider()].name}: ${text}`);
+			}
+		},
+		lifetime: lifetime.signal,
+	});
 	// Las credenciales y los ajustes se leen en cada petición: un cambio vale para la siguiente.
 	const clouds: Record<ProviderId, Backend> = {
 		cloudflare: new CloudflareBackend({
 			getApiKey: () => apiKey.get('cloudflare'),
 			getAccountId: () => apiKey.getAccountId(),
+			meter: quota.meter('cloudflare'),
 		}),
-		gemini: new GeminiBackend({ getApiKey: () => apiKey.get('gemini') }),
+		gemini: new GeminiBackend({ getApiKey: () => apiKey.get('gemini'), meter: quota.meter('gemini') }),
 		openrouter: new OpenRouterBackend({
 			models: () => cleanModelList(vscode.workspace.getConfiguration('inkfill.cloud').get('models')),
 			getApiKey: () => apiKey.get('openrouter'),
+			meter: quota.meter('openrouter'),
 		}),
 	};
 	// En la ventana de desarrollo (F5), la nube va envuelta para poder simular fallos sin usar la red.
@@ -65,6 +83,8 @@ export function activate(context: vscode.ExtensionContext): void {
 		}
 		: undefined;
 	const router = new Router(ollama, simulated ?? clouds);
+	const quotaText = (): string | undefined => describeQuota(quota.get(getProvider()), router.pausedUntil(getProvider()));
+	status.setQuota(quotaText);
 
 	// Modelo local: se elige según el equipo y el ajuste, y se carga al arrancar para que la primera sugerencia
 	// sea rápida. En Nube también se carga, porque Local es el respaldo, pero la barra no lo muestra.
@@ -136,7 +156,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
 	// Comandos del menú; también se pueden usar desde la paleta de comandos.
 	context.subscriptions.push(
-		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, localModel, setup, log)),
+		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, localModel, setup, {
+			refresh: () => quota.refresh(getProvider()),
+			text: quotaText,
+		}, log)),
 		vscode.commands.registerCommand('inkfill.setup', async () => {
 			await modelChosen;
 			await setup.run();

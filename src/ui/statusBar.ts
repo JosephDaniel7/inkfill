@@ -56,6 +56,8 @@ export class InkfillStatusBar implements vscode.Disposable {
 	private endpoint: Endpoint | undefined = DEFAULT_ENDPOINT;
 	private phase: Phase = { kind: 'ready' };
 	private last: LastSuggestion | undefined;
+	/** Cómo va hoy la cuota del proveedor elegido; se lee al dibujar, porque caduca con el día. */
+	private quota: () => string | undefined = () => undefined;
 
 	constructor() {
 		this.item = vscode.window.createStatusBarItem('inkfill.status', vscode.StatusBarAlignment.Right, 100);
@@ -79,6 +81,12 @@ export class InkfillStatusBar implements vscode.Disposable {
 		if (this.phase.kind === 'warning' || this.phase.kind === 'blocked') {
 			this.phase = { kind: 'ready' };
 		}
+		this.render();
+	}
+
+	/** Muestra la cuota de la nube en el tooltip. Se llama otra vez cuando cambia. */
+	setQuota(quota: () => string | undefined): void {
+		this.quota = quota;
 		this.render();
 	}
 
@@ -210,6 +218,11 @@ export class InkfillStatusBar implements vscode.Disposable {
 		}
 		if ((phase.kind === 'ready' || phase.kind === 'warning') && this.last !== undefined) {
 			lines.push(vscode.l10n.t('Last suggestion: {0} ms · {1}', this.last.ms, this.last.model));
+		}
+		// En un aviso no se muestra: su mensaje ya dice si se llegó al límite.
+		const quota = cloud && cloudReady && phase.kind === 'ready' ? this.quota() : undefined;
+		if (quota !== undefined) {
+			lines.push(`${PROVIDERS[this.modeState.provider].name}: ${quota}`);
 		}
 		lines.push(vscode.l10n.t('Click for options.'));
 		this.item.text = `${icon} ${label}`;

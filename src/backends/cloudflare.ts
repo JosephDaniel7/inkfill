@@ -3,7 +3,7 @@
 // Sin dependencias: solo fetch nativo. No importa vscode.
 
 import { CloudError, kindFromStatus, OpenAICompatibleBackend } from './openaiCompatible';
-import type { CloudErrorKind, ServiceError } from './openaiCompatible';
+import type { CloudErrorKind, Meter, ServiceError } from './openaiCompatible';
 import type { CompletionRequest } from './types';
 
 /**
@@ -39,6 +39,8 @@ export interface CloudflareOptions {
 	getApiKey: () => Promise<string | undefined>;
 	/** Lee el ID de cuenta de SecretStorage; undefined si no hay. */
 	getAccountId: () => Promise<string | undefined>;
+	/** Lleva la cuenta de la cuota. */
+	meter?: Meter;
 	timeoutMs?: number;
 	fetchFn?: typeof fetch;
 }

@@ -8,12 +8,26 @@ export interface Provider {
 	name: string;
 	/** Página donde el usuario crea su key. */
 	keyUrl: string;
+	/** Página donde ve lo que ha gastado o su límite. */
+	usageUrl: string;
 }
 
 export const PROVIDERS: Readonly<Record<ProviderId, Provider>> = {
-	cloudflare: { name: 'Cloudflare', keyUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai' },
-	gemini: { name: 'Google Gemini', keyUrl: 'https://aistudio.google.com/api-keys' },
-	openrouter: { name: 'OpenRouter', keyUrl: 'https://openrouter.ai/settings/keys' },
+	cloudflare: {
+		name: 'Cloudflare',
+		keyUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai',
+		usageUrl: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai',
+	},
+	gemini: {
+		name: 'Google Gemini',
+		keyUrl: 'https://aistudio.google.com/api-keys',
+		usageUrl: 'https://aistudio.google.com/rate-limit',
+	},
+	openrouter: {
+		name: 'OpenRouter',
+		keyUrl: 'https://openrouter.ai/settings/keys',
+		usageUrl: 'https://openrouter.ai/activity',
+	},
 };
 
 /** El que no guarda el código ni entrena con él. */

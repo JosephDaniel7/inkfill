@@ -231,3 +231,23 @@ test('un servicio puede usar su código interno para el tipo de error y la hora 
 	const other = await rejectsWith(failWith(9002), 'forbidden');
 	assert.equal(other.retryAt, undefined);
 });
+
+test('informa de cada petición recibida y de sus tokens, también si falla o viene vacía', async () => {
+	const measure = async (fetchFn: typeof fetch): Promise<string[]> => {
+		const seen: string[] = [];
+		const backend = new OpenAICompatibleBackend({
+			id: 'test', baseUrl: 'https://api.example.test/v1', models: () => ['model-a'], getApiKey: async () => 'fake-key', timeoutMs: 20, fetchFn,
+			meter: { request: () => { seen.push('petición'); }, tokens: (input, output) => { seen.push(`${input}+${output}`); } },
+		});
+		await backend.complete(REQUEST, new AbortController().signal).catch(() => {});
+		return seen;
+	};
+	const usage = { prompt_tokens: 1200, completion_tokens: 30 };
+	assert.deepEqual(await measure(fakeFetch(() => json(200, { ...OK_BODY, usage })).fn), ['petición', '1200+30']);
+	assert.deepEqual(await measure(fakeFetch(() => json(200, { choices: [], usage })).fn), ['petición', '1200+30']);
+	assert.deepEqual(await measure(fakeFetch(() => json(200, { ...OK_BODY, usage: null })).fn), ['petición']);
+	assert.deepEqual(await measure(fakeFetch(() => json(429, {})).fn), ['petición']);
+	assert.deepEqual(await measure(hangingFetch().fn), ['petición']);
+	// Sin conexión, el servicio no recibió nada.
+	assert.deepEqual(await measure(fakeFetch(() => Promise.reject(new TypeError('sin red'))).fn), []);
+});

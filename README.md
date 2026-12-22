@@ -69,6 +69,14 @@ Si el proveedor falla o tarda más de 5 segundos, responde el modelo local y la 
 
 Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora que indique. En Cloudflare, la pausa es de 15 segundos si está saturado, o hasta la medianoche UTC (hora universal) si agotaste la cuota del día.
 
+### Cuota
+
+En modo nube, el menú y el texto de la barra al pasar el cursor muestran cómo va la cuota gratuita de hoy:
+
+- **OpenRouter:** las solicitudes que te quedan, según OpenRouter. Inkfill lo pregunta después de cada sugerencia y al abrir el menú, y solo envía tu key.
+- **Cloudflare:** un porcentaje aproximado, calculado con los tokens de cada respuesta. No cuenta lo que gastes desde otro equipo ni las peticiones canceladas.
+- **Google Gemini:** cuántas peticiones has hecho hoy desde este equipo. Google no publica el límite: lo ves en [AI Studio](https://aistudio.google.com/rate-limit).
+
 ### Privacidad
 
 - **Modo local:** tu código no sale de tu equipo. Al descargar un modelo, Inkfill solo le pasa su nombre a Ollama, que lo baja de su registro en internet.

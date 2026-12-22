@@ -13,6 +13,8 @@ import type { LocalModelManager, Quality } from '../setup/localModel';
 import { formatBytes } from '../setup/ollamaInstall';
 import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
+import { explainQuota } from './quota';
+import type { QuotaView } from './quota';
 import type { SetupAssistant } from './setup';
 
 export type Mode = 'local' | 'cloud';
@@ -266,6 +268,7 @@ export async function showMenu(
 	privacy: Privacy,
 	localModel: LocalModelManager,
 	setup: SetupAssistant,
+	quota: QuotaView,
 	log: vscode.LogOutputChannel,
 ): Promise<void> {
 	if (!isEnabled()) {
@@ -282,8 +285,13 @@ export async function showMenu(
 	}
 	const mode = getMode();
 	const provider = getProvider();
-	const { name } = PROVIDERS[provider];
+	const { name, usageUrl } = PROVIDERS[provider];
 	const hasKey = await apiKey.has(provider);
+	// La cuota solo se consulta si la nube está en uso.
+	const usesCloud = mode === 'cloud' && !privacy.localOnly && hasKey && privacy.hasConsent(provider);
+	if (usesCloud) {
+		await quota.refresh();
+	}
 	const endpoint = getEndpoint();
 	// Undefined si Ollama corre en este equipo.
 	const otherComputer = endpoint?.remote === true ? endpoint.host : undefined;
@@ -332,6 +340,15 @@ export async function showMenu(
 		detail: describeProvider(provider),
 		run: () => selectProvider(apiKey, privacy, log),
 	});
+	const quotaText = usesCloud ? quota.text() : undefined;
+	if (quotaText !== undefined) {
+		items.push({
+			label: `$(dashboard) ${vscode.l10n.t('{0} quota', name)}`,
+			description: quotaText,
+			detail: explainQuota(provider),
+			run: () => vscode.env.openExternal(vscode.Uri.parse(usageUrl)),
+		});
+	}
 	items.push({
 		label: `$(key) ${hasKey ? vscode.l10n.t('Replace {0} API Key', name) : vscode.l10n.t('Set {0} API Key', name)}`,
 		run: () => apiKey.prompt(provider),
