@@ -67,7 +67,7 @@ Para volver, elige "Switch to Local" en el mismo menú.
 
 Si el proveedor falla o tarda más de 5 segundos, responde el modelo local y la barra muestra un aviso. Inkfill nunca prueba con otro proveedor, y si falla el modelo local, tu código no va a la nube.
 
-Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora que indique. En Cloudflare, la pausa es de 15 segundos si está saturado, o hasta la medianoche UTC (hora universal) si agotaste la cuota del día.
+Si no responde dos veces seguidas, Inkfill deja de intentarlo durante un minuto para no hacerte esperar. Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora que indique. En Cloudflare, la pausa es de 15 segundos si está saturado, o hasta la medianoche UTC (hora universal) si agotaste la cuota del día.
 
 ### Cuota
 

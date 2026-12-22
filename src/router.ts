@@ -6,6 +6,12 @@ import { CloudError, DEFAULT_RETRY_MS } from './backends/openaiCompatible';
 import type { ProviderId } from './backends/providers';
 import type { Backend, Completion, CompletionRequest } from './backends/types';
 
+/**
+ * Veces seguidas que un proveedor puede no responder, o decir que está saturado, antes de quedar en pausa. Sin
+ * esto, cada sugerencia esperaría el tiempo máximo antes de pasar a Local.
+ */
+export const MAX_MISSES = 2;
+
 /** Estado del que depende la decisión; lo arma la extensión con los ajustes y el almacenamiento de VS Code. */
 export interface RouteState {
 	/** Modo elegido en la barra (ajuste inkfill.mode). */
@@ -62,6 +68,8 @@ export class Router {
 	private readonly now: () => number;
 	/** Hora hasta la que cada proveedor está en pausa: el límite de uno no afecta a los demás. */
 	private readonly paused = new Map<ProviderId, number>();
+	/** Veces seguidas que cada proveedor no ha respondido. */
+	private readonly misses = new Map<ProviderId, number>();
 
 	constructor(local: Backend, clouds: Readonly<Record<ProviderId, Backend>>, now: () => number = Date.now) {
 		this.local = local;
@@ -69,7 +77,7 @@ export class Router {
 		this.now = now;
 	}
 
-	/** Hora (milisegundos desde 1970) hasta la que un proveedor está en pausa tras un límite; 0 si no lo está. */
+	/** Hora (milisegundos desde 1970) hasta la que un proveedor está en pausa, por un límite o porque no responde; 0 si no lo está. */
 	pausedUntil(provider: ProviderId): number {
 		return this.paused.get(provider) ?? 0;
 	}
@@ -92,7 +100,9 @@ export class Router {
 		try {
 			// Los fragmentos de otros archivos nunca van a la nube: el aviso de privacidad no los incluye.
 			const cloudReq = { ...req, otherFiles: undefined };
-			return { ...(await this.clouds[provider].complete(cloudReq, signal)), backend: 'cloud' };
+			const completion = await this.clouds[provider].complete(cloudReq, signal);
+			this.misses.delete(provider);
+			return { ...completion, backend: 'cloud' };
 		} catch (err) {
 			if (signal.aborted) {
 				throw err;
@@ -104,9 +114,24 @@ export class Router {
 				// Pausa para no gastar intentos: los fallidos también pueden contar en la cuota.
 				this.paused.set(provider, cloudError.retryAt ?? this.now() + DEFAULT_RETRY_MS);
 			}
+			this.countMiss(provider, cloudError);
 			onFallback(cloudError);
 			// Respaldo automático de Nube a Local.
 			return this.askLocal(req, state, 'fallback', signal);
+		}
+	}
+
+	/** Pone en pausa al proveedor que lleva varias peticiones sin responder. Cualquier otra respuesta borra la cuenta. */
+	private countMiss(provider: ProviderId, { kind }: CloudError): void {
+		if (kind !== 'timeout' && kind !== 'unavailable') {
+			this.misses.delete(provider);
+			return;
+		}
+		// La cuenta sigue tras la pausa: si el proveedor continúa igual, basta un fallo más para repetirla.
+		const misses = (this.misses.get(provider) ?? 0) + 1;
+		this.misses.set(provider, misses);
+		if (misses >= MAX_MISSES) {
+			this.paused.set(provider, this.now() + DEFAULT_RETRY_MS);
 		}
 	}
 

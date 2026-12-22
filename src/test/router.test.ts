@@ -213,3 +213,46 @@ test('los fragmentos de otros archivos nunca llegan a la nube, pero sí a Local,
 	await new Router(local, clouds({ cloudflare: failing })).complete(req, READY, signal());
 	assert.deepEqual(seen, ['cloud: sin fragmentos', 'local: con fragmentos']);
 });
+
+test('tras dos fallos seguidos por no responder, el proveedor queda en pausa y Local responde al momento', async () => {
+	let now = 1000;
+	let answer = fail(new CloudError('timeout', 'sin respuesta'));
+	const local = fakeBackend('local', ok('local-model'));
+	const cloud = fakeBackend('cloud', () => answer());
+	const all = clouds({ gemini: cloud });
+	const router = new Router(local, all, () => now);
+	const ask = async (): Promise<string | undefined> =>
+		(await router.complete(REQUEST, { ...READY, provider: 'gemini' }, signal())).reason;
+
+	assert.equal(await ask(), 'fallback');
+	assert.equal(router.pausedUntil('gemini'), 0);
+	answer = fail(new CloudError('unavailable', 'HTTP 503'));
+	assert.equal(await ask(), 'fallback');
+	assert.equal(router.pausedUntil('gemini'), now + 60_000);
+	assert.equal(await ask(), 'paused');
+	assert.equal(cloud.calls, 2);
+	assert.equal(router.pausedUntil('cloudflare'), 0);
+
+	// Tras la pausa, un fallo más la repite; una respuesta borra la cuenta.
+	now += 60_001;
+	assert.equal(await ask(), 'fallback');
+	assert.equal(await ask(), 'paused');
+	now += 60_001;
+	answer = ok('gemini-model');
+	assert.equal(await ask(), undefined);
+	answer = fail(new CloudError('timeout', 'sin respuesta'));
+	assert.equal(await ask(), 'fallback');
+	assert.equal(await ask(), 'fallback');
+	assert.equal(await ask(), 'paused');
+});
+
+test('los fallos que no son por no responder no cuentan para la pausa', async () => {
+	const errors = [new CloudError('timeout', 'x'), new CloudError('unauthorized', 'x'), new CloudError('timeout', 'x')];
+	const cloud = fakeBackend('cloud', async () => { throw errors.shift(); });
+	const router = new Router(fakeBackend('local', ok('local-model')), clouds({ cloudflare: cloud }));
+	for (let i = 0; i < 3; i++) {
+		assert.equal((await router.complete(REQUEST, READY, signal())).reason, 'fallback');
+	}
+	assert.equal(router.pausedUntil('cloudflare'), 0);
+	assert.equal(cloud.calls, 3);
+});

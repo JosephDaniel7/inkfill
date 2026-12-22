@@ -128,12 +128,12 @@ export class InkfillStatusBar implements vscode.Disposable {
 		this.render();
 	}
 
-	/** El proveedor está en pausa por un límite o por saturación: aviso con la hora en que vuelve. */
+	/** El proveedor está en pausa por un límite o porque no responde: aviso con la hora en que vuelve. */
 	setPaused(provider: ProviderId, until: number, last: LastSuggestion): void {
 		this.last = last;
 		const time = new Date(until).toLocaleTimeString();
 		const message = vscode.l10n.t(
-			'{0} is busy or its limit was reached: Inkfill uses Local until {1}.',
+			'{0} is not answering or its limit was reached: Inkfill uses Local until {1}.',
 			PROVIDERS[provider].name,
 			time,
 		);
