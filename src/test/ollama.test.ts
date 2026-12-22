@@ -128,6 +128,27 @@ test('cerrar la extensión sí corta la carga', async () => {
 	assert.equal(loadSignal?.aborted, true);
 });
 
+test('la carga se puede cortar: quien la espera recibe una cancelación, y la siguiente empieza de nuevo', async () => {
+	const loads: AbortSignal[] = [];
+	const { fetchFn } = fakeOllama([], (_path, body, { init }) => {
+		if (body.prompt !== undefined) {
+			return json(200, { response: 'x' });
+		}
+		loads.push(init.signal as AbortSignal);
+		return loads.length > 1 ? json(200, {}) : new Promise((_resolve, reject) => {
+			init.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+		});
+	});
+	const backend = new OllamaBackend({ fetchFn });
+	const waiting = backend.complete(request, never);
+	await settle();
+	backend.cancelLoad();
+	await assert.rejects(waiting, { name: 'AbortError' });
+	assert.equal(loads[0].aborted, true);
+	assert.equal((await backend.complete(request, never)).text, 'x');
+	assert.equal(loads.length, 2);
+});
+
 test('si la carga falla, la petición falla con la causa y la siguiente lo intenta de nuevo', async () => {
 	let status = 404;
 	const { fetchFn } = fakeOllama([], () => json(status, { response: 'b();' }));

@@ -77,7 +77,7 @@ export class OllamaBackend implements Backend {
 	private readonly options: OllamaOptions;
 	private readonly lifetime: AbortSignal;
 	/** Carga en curso, compartida por todas las peticiones que la esperan. */
-	private loading: { model: string; done: Promise<void> } | undefined;
+	private loading: { model: string; done: Promise<void>; controller: AbortController } | undefined;
 
 	constructor(options: OllamaOptions = {}) {
 		this.options = options;
@@ -101,6 +101,11 @@ export class OllamaBackend implements Backend {
 	/** Precarga el modelo. `signal` deja de esperar, pero la carga sigue: servirá para la primera sugerencia. */
 	async preload(signal: AbortSignal): Promise<void> {
 		await orAbort(this.load(this.model), signal);
+	}
+
+	/** Corta la carga en curso, si la hay: quien la espera recibe un AbortError. */
+	cancelLoad(): void {
+		this.loading?.controller.abort();
 	}
 
 	/** Pide la sugerencia: prompt = código antes del cursor, suffix = código después. */
@@ -212,7 +217,9 @@ export class OllamaBackend implements Backend {
 		if (this.loading?.model === model) {
 			return this.loading.done;
 		}
-		const done = this.generate({ model, keep_alive: KEEP_ALIVE, options: { num_ctx: NUM_CTX } }, this.lifetime)
+		const controller = new AbortController();
+		const signal = AbortSignal.any([this.lifetime, controller.signal]);
+		const done = this.generate({ model, keep_alive: KEEP_ALIVE, options: { num_ctx: NUM_CTX } }, signal)
 			.then(() => {})
 			.finally(() => {
 				if (this.loading?.done === done) {
@@ -221,7 +228,7 @@ export class OllamaBackend implements Backend {
 			});
 		// Si todos dejan de esperar y la carga falla, el error no debe quedar sin atender.
 		done.catch(() => {});
-		this.loading = { model, done };
+		this.loading = { model, done, controller };
 		return done;
 	}
 

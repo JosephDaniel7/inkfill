@@ -121,7 +121,8 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 			}
 			return [inlineItem(text, position)];
 		} catch (err) {
-			if (controller.signal.aborted) {
+			// También es una cancelación que se corte la carga del modelo porque se eligió otro o se desactivó Inkfill.
+			if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
 				if (!auto) {
 					this.status.setReady();
 				}

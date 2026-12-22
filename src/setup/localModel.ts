@@ -26,7 +26,7 @@ export type LocalModelEvent =
 export type CustomProblem = 'missing' | 'cannot-fill' | 'license';
 
 export interface LocalModelOptions {
-	ollama: Pick<OllamaBackend, 'hasModel' | 'listModels' | 'preload' | 'unload' | 'fitsInGpu'>;
+	ollama: Pick<OllamaBackend, 'hasModel' | 'listModels' | 'preload' | 'cancelLoad' | 'unload' | 'fitsInGpu'>;
 	detect: () => Promise<Hardware>;
 	/** Inkfill está activado. Si no, no se carga ningún modelo. */
 	enabled: () => boolean;
@@ -50,6 +50,8 @@ export class LocalModelManager {
 	private current: LocalModel = MODEL_GPU;
 	private hasGpu = false;
 	private loaded = false;
+	/** Carga en curso; `cancelled` si se cortó porque ya no hace falta ese modelo. */
+	private loading: { model: LocalModel; cancelled: boolean } | undefined;
 	/** Los cambios van de uno en uno: dos seguidos no se pisan. */
 	private queue: Promise<void> = Promise.resolve();
 
@@ -108,6 +110,7 @@ export class LocalModelManager {
 			await this.release(previous);
 			await this.load();
 		};
+		void this.dropUnwantedLoad();
 		this.queue = this.queue.then(change, change);
 		return this.queue;
 	}
@@ -153,25 +156,39 @@ export class LocalModelManager {
 		return this.options.licenseAccepted(model) ? { model } : { model, problem: 'license' };
 	}
 
-	/** El modelo que corresponde a los ajustes y al equipo. */
-	private async choose(): Promise<LocalModel> {
+	/** Si se está cargando un modelo que los ajustes ya no piden, corta la carga: el cambio no tiene que esperarla. */
+	private async dropUnwantedLoad(): Promise<void> {
+		const { loading } = this;
+		if (loading === undefined) {
+			return;
+		}
+		// Sin avisos: los da el cambio, que va después.
+		const wanted = this.options.enabled() ? await this.choose(() => {}) : undefined;
+		if (this.loading === loading && wanted?.name !== loading.model.name) {
+			loading.cancelled = true;
+			this.options.ollama.cancelLoad();
+		}
+	}
+
+	/** El modelo que corresponde a los ajustes y al equipo. Si no es el que piden los ajustes, avisa por qué. */
+	private async choose(onEvent = this.options.onEvent): Promise<LocalModel> {
 		const custom = await this.checkCustom();
 		if (custom !== undefined) {
 			if (custom.problem === undefined) {
 				return custom.model;
 			}
-			this.options.onEvent({ kind: 'custom-problem', model: custom.model, problem: custom.problem });
+			onEvent({ kind: 'custom-problem', model: custom.model, problem: custom.problem });
 		}
 		const { fast, quality } = this.models;
 		if (quality === undefined || this.options.quality() !== 'quality') {
 			return fast;
 		}
 		if (await this.isMissing(quality)) {
-			this.options.onEvent({ kind: 'missing', model: quality });
+			onEvent({ kind: 'missing', model: quality });
 			return fast;
 		}
 		if (!this.options.licenseAccepted(quality)) {
-			this.options.onEvent({ kind: 'license', model: quality });
+			onEvent({ kind: 'license', model: quality });
 			return fast;
 		}
 		return quality;
@@ -193,6 +210,8 @@ export class LocalModelManager {
 		if (lifetime.aborted) {
 			return;
 		}
+		const loading = { model, cancelled: false };
+		this.loading = loading;
 		onEvent({ kind: 'loading', model });
 		const started = performance.now();
 		try {
@@ -202,9 +221,11 @@ export class LocalModelManager {
 			this.loaded = true;
 			onEvent({ kind: 'ready', model, ms, fitsInGpu });
 		} catch (err) {
-			if (!lifetime.aborted) {
+			if (!lifetime.aborted && !loading.cancelled) {
 				onEvent({ kind: 'failed', model, err });
 			}
+		} finally {
+			this.loading = undefined;
 		}
 	}
 }

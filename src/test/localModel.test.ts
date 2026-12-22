@@ -42,6 +42,7 @@ function setup(over: {
 			hasModel: async () => true,
 			listModels: async () => INSTALLED,
 			preload: async () => { seen.push(`preload ${manager.active.label}`); },
+			cancelLoad: () => { seen.push('cancel'); },
 			unload: async (model) => { seen.push(`unload ${model}`); },
 			fitsInGpu: async () => true,
 			...over.ollama,
@@ -180,6 +181,7 @@ test('al desactivar Inkfill libera el modelo y al activarlo lo carga de nuevo', 
 	let enabled = true;
 	const { manager, seen } = setup({ enabled: () => enabled });
 	await manager.start();
+	await settle();
 	enabled = false;
 	await manager.refresh();
 	assert.deepEqual(seen.slice(3), [`unload ${MODEL_GPU.name}`]);
@@ -201,6 +203,58 @@ test('desactivado, no carga nada al arrancar ni avisa de lo que falta para Calid
 	enabled = true;
 	await manager.refresh();
 	assert.deepEqual(seen, ['missing 3B', 'loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
+});
+
+/** Ollama falso cuya carga del primer modelo no termina hasta que se corta. */
+function slowFirstLoad(): { ollama: Partial<LocalModelOptions['ollama']>; cancelled: () => number } {
+	let first = true;
+	let cancelled = 0;
+	let cut = (): void => {};
+	return {
+		ollama: {
+			preload: () => {
+				if (!first) {
+					return Promise.resolve();
+				}
+				first = false;
+				return new Promise((_resolve, reject) => { cut = () => reject(new DOMException('cortada', 'AbortError')); });
+			},
+			cancelLoad: () => { cancelled++; cut(); },
+		},
+		cancelled: () => cancelled,
+	};
+}
+
+test('cambiar de modelo mientras se carga otro corta esa carga, sin contarlo como un fallo', async () => {
+	const { ollama, cancelled } = slowFirstLoad();
+	const { manager, set, seen } = setup({ quality: 'quality', ollama });
+	await manager.start();
+	await set('fast');
+	assert.equal(cancelled(), 1);
+	assert.equal(manager.active, MODEL_GPU);
+	assert.deepEqual(seen, ['loading 3B', `unload ${MODEL_MEDIUM.name}`, 'loading 1.5B', 'ready 1.5B gpu=true']);
+});
+
+test('desactivar Inkfill mientras se carga el modelo corta la carga', async () => {
+	let enabled = true;
+	const { ollama, cancelled } = slowFirstLoad();
+	const { manager, seen } = setup({ enabled: () => enabled, ollama });
+	await manager.start();
+	enabled = false;
+	await manager.refresh();
+	assert.equal(cancelled(), 1);
+	assert.deepEqual(seen, ['loading 1.5B', `unload ${MODEL_GPU.name}`]);
+});
+
+test('un cambio que pide el mismo modelo no corta su carga', async () => {
+	let finish = (): void => {};
+	const { manager, seen } = setup({ ollama: { preload: () => new Promise((resolve) => { finish = resolve; }) } });
+	await manager.start();
+	const changed = manager.refresh();
+	await settle();
+	finish();
+	await changed;
+	assert.deepEqual(seen, ['loading 1.5B', 'ready 1.5B gpu=true']);
 });
 
 test('un fallo al liberar el modelo anterior no impide el cambio', async () => {
