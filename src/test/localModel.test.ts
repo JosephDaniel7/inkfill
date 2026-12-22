@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MODEL_CPU, MODEL_GPU, MODEL_LARGE } from '../setup/hardware';
+import { MODEL_CPU, MODEL_GPU, MODEL_MEDIUM } from '../setup/hardware';
 import type { Hardware } from '../setup/hardware';
 import { LocalModelManager } from '../setup/localModel';
 import type { LocalModelOptions, Quality } from '../setup/localModel';
@@ -11,7 +11,12 @@ const WITH_GPU: Hardware = { ramMiB: 16384, gpu: { name: 'NVIDIA', vramMiB: 6144
 const WITHOUT_GPU: Hardware = { ramMiB: 16384, appleSilicon: false };
 
 /** Gestor con un Ollama falso que tiene descargados los modelos rápido y de Calidad. */
-function setup(over: { hardware?: Hardware; quality?: Quality; ollama?: Partial<LocalModelOptions['ollama']> } = {}): {
+function setup(over: {
+	hardware?: Hardware;
+	quality?: Quality;
+	licenseAccepted?: () => boolean;
+	ollama?: Partial<LocalModelOptions['ollama']>;
+} = {}): {
 	manager: LocalModelManager;
 	/** Cambia el ajuste, como haría el usuario. */
 	set: (quality: Quality) => Promise<void>;
@@ -32,6 +37,7 @@ function setup(over: { hardware?: Hardware; quality?: Quality; ollama?: Partial<
 		},
 		detect: async () => over.hardware ?? WITH_GPU,
 		quality: () => quality,
+		licenseAccepted: over.licenseAccepted ?? (() => true),
 		onEvent: (event) => {
 			const extra = event.kind === 'ready' ? ` gpu=${event.fitsInGpu}` : '';
 			seen.push(`${event.kind} ${event.model.label}${extra}`);
@@ -49,11 +55,16 @@ function setup(over: { hardware?: Hardware; quality?: Quality; ollama?: Partial<
 	};
 }
 
+/** Deja correr las promesas pendientes. */
+function settle(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}
+
 test('al arrancar elige y carga el modelo rápido del equipo', async () => {
 	const { manager, seen } = setup();
 	await manager.start();
 	assert.equal(manager.active, MODEL_GPU);
-	assert.equal(manager.recommendation.quality, MODEL_LARGE);
+	assert.equal(manager.recommendation.quality, MODEL_MEDIUM);
 	await manager.refresh();
 	assert.deepEqual(seen, ['loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
 });
@@ -64,18 +75,18 @@ test('al arrancar no espera a que termine la carga', async () => {
 	assert.equal(manager.active, MODEL_GPU);
 });
 
-test('con el ajuste en Calidad arranca con el modelo grande', async () => {
+test('con el ajuste en Calidad arranca con el modelo de Calidad', async () => {
 	const { manager } = setup({ quality: 'quality' });
 	await manager.start();
-	assert.equal(manager.active, MODEL_LARGE);
+	assert.equal(manager.active, MODEL_MEDIUM);
 });
 
 test('al cambiar libera el modelo anterior antes de cargar el nuevo', async () => {
 	const { manager, set, seen } = setup();
 	await manager.start();
 	await set('quality');
-	assert.equal(manager.active, MODEL_LARGE);
-	assert.deepEqual(seen.slice(3), [`unload ${MODEL_GPU.name}`, 'loading 7B', 'preload 7B', 'ready 7B gpu=true']);
+	assert.equal(manager.active, MODEL_MEDIUM);
+	assert.deepEqual(seen.slice(3), [`unload ${MODEL_GPU.name}`, 'loading 3B', 'preload 3B', 'ready 3B gpu=true']);
 });
 
 test('dos cambios seguidos terminan en el último', async () => {
@@ -91,8 +102,20 @@ test('si el modelo de Calidad no está descargado, avisa y sigue con el rápido'
 	await manager.start();
 	await set('quality');
 	assert.equal(manager.active, MODEL_GPU);
-	assert.deepEqual(seen.slice(3), ['missing 7B']);
-	assert.equal(await manager.isMissing(MODEL_LARGE), true);
+	assert.deepEqual(seen.slice(3), ['missing 3B']);
+	assert.equal(await manager.isMissing(MODEL_MEDIUM), true);
+});
+
+test('sin aceptar la licencia no usa el modelo de Calidad, aunque el ajuste lo pida', async () => {
+	let accepted = false;
+	const { manager, seen } = setup({ quality: 'quality', licenseAccepted: () => accepted });
+	await manager.start();
+	await settle();
+	assert.equal(manager.active, MODEL_GPU);
+	assert.equal(seen[0], 'license 3B');
+	accepted = true;
+	await manager.refresh();
+	assert.equal(manager.active, MODEL_MEDIUM);
 });
 
 test('si Ollama no responde, respeta el ajuste y avisa del fallo', async () => {
@@ -101,17 +124,38 @@ test('si Ollama no responde, respeta el ajuste y avisa del fallo', async () => {
 		quality: 'quality', ollama: { hasModel: down, preload: down, unload: down, fitsInGpu: down },
 	});
 	await manager.start();
+	await settle();
+	assert.equal(manager.active, MODEL_MEDIUM);
+	assert.equal(manager.isReady, false);
+	assert.deepEqual(seen, ['loading 3B', 'failed 3B']);
+	assert.equal(await manager.isMissing(MODEL_MEDIUM), false);
+});
+
+test('si la carga falló, al actualizar lo intenta de nuevo; si fue bien, no', async () => {
+	let missing = true;
+	const { manager, seen } = setup({
+		ollama: {
+			preload: async () => {
+				if (missing) {
+					throw new Error('falta el modelo');
+				}
+			},
+		},
+	});
+	await manager.start();
+	await settle();
+	missing = false;
 	await manager.refresh();
-	assert.equal(manager.active, MODEL_LARGE);
-	assert.deepEqual(seen, ['loading 7B', 'failed 7B']);
-	assert.equal(await manager.isMissing(MODEL_LARGE), false);
+	await manager.refresh();
+	assert.equal(manager.isReady, true);
+	assert.deepEqual(seen, ['loading 1.5B', 'failed 1.5B', 'loading 1.5B', 'ready 1.5B gpu=true']);
 });
 
 test('un fallo al liberar el modelo anterior no impide el cambio', async () => {
 	const { manager, set, seen } = setup({ ollama: { unload: async () => { throw new Error('fallo'); } } });
 	await manager.start();
 	await set('quality');
-	assert.equal(seen.at(-1), 'ready 7B gpu=true');
+	assert.equal(seen.at(-1), 'ready 3B gpu=true');
 });
 
 test('un equipo sin modelo de Calidad ignora el ajuste y no pregunta por la gráfica', async () => {

@@ -12,11 +12,20 @@ export interface LocalModel {
 	label: string;
 	/** Lo que ocupa la descarga. */
 	download: string;
+	/** Licencia que limita el uso: hay que avisar antes de usarlo. Los demás son Apache 2.0, sin ese límite. */
+	restrictedLicense?: { name: string; url: string };
 }
 
 export const MODEL_SMALL: LocalModel = { name: 'qwen2.5-coder:0.5b-base', label: '0.5B', download: '531 MB' };
 export const MODEL_CPU: LocalModel = { name: 'qwen2.5-coder:1.5b-base', label: '1.5B', download: '986 MB' };
 export const MODEL_GPU: LocalModel = { name: 'qwen2.5-coder:1.5b-base-q8_0', label: '1.5B', download: '1.6 GB' };
+/** Su licencia solo permite usarlo para investigar o evaluar; el uso comercial necesita permiso de Alibaba Cloud. */
+export const MODEL_MEDIUM: LocalModel = {
+	name: 'qwen2.5-coder:3b-base-q8_0',
+	label: '3B',
+	download: '3.3 GB',
+	restrictedLicense: { name: 'Qwen Research License', url: 'https://ollama.com/library/qwen2.5-coder:3b-base' },
+};
 export const MODEL_LARGE: LocalModel = { name: 'qwen2.5-coder:7b-base-q4_K_M', label: '7B', download: '4.7 GB' };
 
 /** Memoria del equipo, en MiB (1 GiB = 1024 MiB). */
@@ -28,15 +37,18 @@ export interface Hardware {
 	appleSilicon: boolean;
 }
 
-/** Modelos para un equipo. `quality` solo existe si hay uno mejor que quepa y no sea ya el rápido. */
+/** Modelos para un equipo. `quality` solo existe si hay uno más grande que quepa entero en la gráfica. */
 export interface Recommendation {
 	fast: LocalModel;
 	quality?: LocalModel;
 }
 
-// Los cortes quedan por debajo de 8, 4 y 8 GB, porque los equipos muestran algo menos de lo que anuncian.
+// Los cortes quedan por debajo de 8 GB de RAM y de 4, 6 y 8 GB de gráfica, porque los equipos muestran algo
+// menos de lo que anuncian. Un modelo de Calidad que no cabe entero corre en parte en la CPU y tarda segundos:
+// hay que contar lo que ocupa, 1 GB que Ollama deja libre y lo que usa el sistema.
 const MIN_RAM_MIB = 7 * 1024;
 const MIN_GPU_MIB = 3.5 * 1024;
+const MEDIUM_GPU_MIB = 5.5 * 1024;
 const LARGE_GPU_MIB = 7.5 * 1024;
 /** Parte de la memoria de un Mac que se cuenta para la gráfica: el resto es para el sistema y las aplicaciones. */
 const APPLE_GPU_SHARE = 2 / 3;
@@ -45,10 +57,13 @@ const APPLE_GPU_SHARE = 2 / 3;
 export function recommendModels({ ramMiB, gpu, appleSilicon }: Hardware): Recommendation {
 	const graphicsMiB = appleSilicon ? ramMiB * APPLE_GPU_SHARE : gpu?.vramMiB ?? 0;
 	if (graphicsMiB >= LARGE_GPU_MIB) {
-		return { fast: MODEL_LARGE };
+		return { fast: MODEL_GPU, quality: MODEL_LARGE };
+	}
+	if (graphicsMiB >= MEDIUM_GPU_MIB) {
+		return { fast: MODEL_GPU, quality: MODEL_MEDIUM };
 	}
 	if (graphicsMiB >= MIN_GPU_MIB) {
-		return { fast: MODEL_GPU, quality: MODEL_LARGE };
+		return { fast: MODEL_GPU };
 	}
 	return { fast: ramMiB >= MIN_RAM_MIB ? MODEL_CPU : MODEL_SMALL };
 }

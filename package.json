@@ -57,7 +57,7 @@
           ],
           "enumDescriptions": [
             "The recommended model for this computer.",
-            "A larger model: usually better suggestions, but slower. Only on computers whose graphics card can run it."
+            "A larger model: usually better suggestions, but slower. Only if it fits in the graphics card. With 6 GB cards it is Qwen2.5-Coder 3B, whose license only covers research or evaluation."
           ],
           "default": "fast",
           "scope": "application",
@@ -151,6 +151,11 @@
       {
         "command": "inkfill.toggleMode",
         "title": "Switch Between Local and Cloud",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.setup",
+        "title": "Set Up Local (Ollama and Model)",
         "category": "Inkfill"
       },
       {

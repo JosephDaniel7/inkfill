@@ -5,10 +5,10 @@
 import * as vscode from 'vscode';
 import { cleanProvider, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
-import type { LocalModel } from '../setup/hardware';
 import type { LocalModelManager, Quality } from '../setup/localModel';
 import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
+import type { SetupAssistant } from './setup';
 
 export type Mode = 'local' | 'cloud';
 export type Trigger = 'auto' | 'manual';
@@ -79,18 +79,17 @@ async function toggleTrigger(log: vscode.LogOutputChannel): Promise<void> {
 	log.info(`Trigger: ${trigger}`);
 }
 
-/** Avisa de que un modelo no está descargado y da el comando para descargarlo. */
-export function showMissingModel({ name, label, download }: LocalModel): void {
-	vscode.window.showWarningMessage(vscode.l10n.t(
-		'Inkfill: the Quality model ({0}, {1}) is not downloaded, so the Fast one is used. Download it with: ollama pull {2}',
-		label,
-		download,
-		name,
-	));
+/** Guarda el ajuste inkfill.local.quality; al cambiar, se carga el modelo que toque. */
+export async function setQuality(quality: Quality): Promise<void> {
+	await vscode.workspace.getConfiguration('inkfill.local').update('quality', quality, vscode.ConfigurationTarget.Global);
 }
 
-/** Alterna entre el modelo Rápido y el de Calidad. Si falta descargar el de Calidad, avisa y no cambia nada. */
-export async function toggleQuality(localModel: LocalModelManager, log: vscode.LogOutputChannel): Promise<void> {
+/** Alterna entre el modelo Rápido y el de Calidad. Si falta descargar el de Calidad, lo ofrece y no cambia nada. */
+export async function toggleQuality(
+	localModel: LocalModelManager,
+	setup: SetupAssistant,
+	log: vscode.LogOutputChannel,
+): Promise<void> {
 	const { quality } = localModel.recommendation;
 	if (quality === undefined) {
 		vscode.window.showInformationMessage(
@@ -101,10 +100,13 @@ export async function toggleQuality(localModel: LocalModelManager, log: vscode.L
 	// Se mira el modelo en uso y no el ajuste: puede decir Calidad y usarse el rápido porque falta descargarlo.
 	const next: Quality = localModel.active.name === quality.name ? 'fast' : 'quality';
 	if (next === 'quality' && await localModel.isMissing(quality)) {
-		showMissingModel(quality);
+		await setup.offerQuality(quality);
 		return;
 	}
-	await vscode.workspace.getConfiguration('inkfill.local').update('quality', next, vscode.ConfigurationTarget.Global);
+	if (next === 'quality' && !(await setup.acceptLicense(quality))) {
+		return;
+	}
+	await setQuality(next);
 	log.info(`Local model: ${next}`);
 	// Si el ajuste ya tenía ese valor, VS Code no avisa del cambio.
 	void localModel.refresh();
@@ -160,6 +162,7 @@ export async function showMenu(
 	apiKey: ApiKeyStore,
 	privacy: Privacy,
 	localModel: LocalModelManager,
+	setup: SetupAssistant,
 	log: vscode.LogOutputChannel,
 ): Promise<void> {
 	const mode = getMode();
@@ -202,9 +205,14 @@ export async function showMenu(
 			detail: usesQuality
 				? vscode.l10n.t('Switch to Fast ({0}): quicker suggestions.', fast.label)
 				: vscode.l10n.t('Switch to Quality ({0}): usually better suggestions, but slower.', quality.label),
-			run: () => toggleQuality(localModel, log),
+			run: () => toggleQuality(localModel, setup, log),
 		});
 	}
+	items.push({
+		label: `$(tools) ${vscode.l10n.t('Set up Local')}`,
+		detail: vscode.l10n.t('Checks Ollama and the model, and offers to install or download what is missing.'),
+		run: () => setup.run(),
+	});
 	items.push({
 		label: `$(server) ${vscode.l10n.t('Cloud provider: {0}', name)}`,
 		detail: describeProvider(provider),

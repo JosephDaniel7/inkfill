@@ -19,9 +19,10 @@ import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
 import {
-	getMode, getProvider, getQuality, selectProvider, showMenu, showMissingModel, toggleMode, toggleQuality,
+	getMode, getProvider, getQuality, selectProvider, showMenu, switchToCloud, toggleMode, toggleQuality,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
+import { SetupAssistant } from './ui/setup';
 import { InkfillStatusBar } from './ui/statusBar';
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -59,6 +60,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
 	// Modelo local: se elige según el equipo y el ajuste, y se carga al arrancar para que la primera sugerencia
 	// sea rápida. En Nube también se carga, porque Local es el respaldo, pero la barra no lo muestra.
+	const usesLocal = (): boolean => getMode() === 'local' || privacy.localOnly;
 	let showsLoading = false;
 	const onLocalModel = (event: LocalModelEvent): void => {
 		const { model } = event;
@@ -66,7 +68,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			case 'loading':
 				log.info(`Loading ${model.name}`);
 				status.setModel(model);
-				showsLoading = getMode() === 'local' || privacy.localOnly;
+				showsLoading = usesLocal();
 				if (showsLoading) {
 					status.setBusy('loading');
 				}
@@ -89,22 +91,45 @@ export function activate(context: vscode.ExtensionContext): void {
 				break;
 			case 'missing':
 				log.warn(`${model.name} is not downloaded: using the Fast model`);
-				showMissingModel(model);
+				void setup.offerQuality(model);
+				break;
+			case 'license':
+				log.warn(`${model.name} needs its license accepted: using the Fast model`);
+				void setup.offerLicense(model);
 				break;
 		}
 	};
 	const localModel: LocalModelManager = new LocalModelManager({
-		ollama, detect: detectHardware, quality: getQuality, onEvent: onLocalModel, lifetime: lifetime.signal,
+		ollama,
+		detect: detectHardware,
+		quality: getQuality,
+		licenseAccepted: (model) => setup.hasLicense(model),
+		onEvent: onLocalModel,
+		lifetime: lifetime.signal,
+	});
+	const setup = new SetupAssistant({
+		ollama,
+		localModel,
+		globalState: context.globalState,
+		usesLocal,
+		useCloud: () => switchToCloud(apiKey, privacy, log),
+		lifetime: lifetime.signal,
+		log,
 	});
 	const modelChosen = localModel.start();
+	void modelChosen.then(() => setup.offerAtStartup());
 
 	// Comandos del menú; también se pueden usar desde la paleta de comandos.
 	context.subscriptions.push(
-		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, localModel, log)),
+		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, localModel, setup, log)),
+		vscode.commands.registerCommand('inkfill.setup', async () => {
+			await modelChosen;
+			await setup.run();
+		}),
 		vscode.commands.registerCommand('inkfill.toggleMode', () => toggleMode(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.toggleQuality', async () => {
 			await modelChosen;
-			await toggleQuality(localModel, log);
+			await toggleQuality(localModel, setup, log);
 		}),
 		vscode.commands.registerCommand('inkfill.selectProvider', () => selectProvider(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.setApiKey', () => apiKey.prompt(getProvider())),

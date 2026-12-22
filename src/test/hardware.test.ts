@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OLLAMA_MODEL } from '../backends/ollama';
 import {
-	detectHardware, MODEL_CPU, MODEL_GPU, MODEL_LARGE, MODEL_SMALL, parseNvidiaSmi, recommendModels,
+	detectHardware, MODEL_CPU, MODEL_GPU, MODEL_LARGE, MODEL_MEDIUM, MODEL_SMALL, parseNvidiaSmi, recommendModels,
 } from '../setup/hardware';
 import type { Hardware, SystemInfo } from '../setup/hardware';
 
@@ -43,15 +43,22 @@ test('un equipo de 8 GB que muestra algo menos cuenta como de 8 GB', () => {
 	assert.deepEqual(recommendModels(pc(7 * 1024 - 1)), { fast: MODEL_SMALL });
 });
 
-test('con una NVIDIA de 4 a 7 GB ofrece Rápido y Calidad', () => {
-	for (const vramMiB of [3.5 * 1024, 4096, 6144, 7.5 * 1024 - 1]) {
-		assert.deepEqual(recommendModels(pc(16 * 1024, vramMiB)), { fast: MODEL_GPU, quality: MODEL_LARGE }, `${vramMiB}`);
+test('con una NVIDIA de 4 GB no ofrece Calidad, porque no cabría', () => {
+	for (const vramMiB of [3.5 * 1024, 4096, 5.5 * 1024 - 1]) {
+		assert.deepEqual(recommendModels(pc(16 * 1024, vramMiB)), { fast: MODEL_GPU }, `${vramMiB}`);
 	}
 });
 
-test('con una NVIDIA de 8 GB o más usa el modelo grande', () => {
-	assert.deepEqual(recommendModels(pc(16 * 1024, 8188)), { fast: MODEL_LARGE });
-	assert.deepEqual(recommendModels(pc(16 * 1024, 24576)), { fast: MODEL_LARGE });
+test('con una NVIDIA de 6 GB, Calidad es el modelo mediano', () => {
+	for (const vramMiB of [5.5 * 1024, 6144, 7.5 * 1024 - 1]) {
+		assert.deepEqual(recommendModels(pc(16 * 1024, vramMiB)), { fast: MODEL_GPU, quality: MODEL_MEDIUM }, `${vramMiB}`);
+	}
+});
+
+test('con una NVIDIA de 8 GB o más, Calidad es el modelo grande', () => {
+	for (const vramMiB of [7.5 * 1024, 8188, 24576]) {
+		assert.deepEqual(recommendModels(pc(16 * 1024, vramMiB)), { fast: MODEL_GPU, quality: MODEL_LARGE }, `${vramMiB}`);
+	}
 });
 
 test('una NVIDIA con poca memoria cuenta como un equipo sin GPU', () => {
@@ -59,17 +66,26 @@ test('una NVIDIA con poca memoria cuenta como un equipo sin GPU', () => {
 });
 
 test('en Apple Silicon cuenta solo una parte de la memoria', () => {
+	assert.deepEqual(recommendModels({ ramMiB: 8 * 1024, appleSilicon: true }), { fast: MODEL_GPU });
 	assert.deepEqual(
-		recommendModels({ ramMiB: 8 * 1024, appleSilicon: true }), { fast: MODEL_GPU, quality: MODEL_LARGE },
+		recommendModels({ ramMiB: 16 * 1024, appleSilicon: true }), { fast: MODEL_GPU, quality: MODEL_LARGE },
 	);
-	assert.deepEqual(recommendModels({ ramMiB: 16 * 1024, appleSilicon: true }), { fast: MODEL_LARGE });
 });
 
 test('todos los modelos son variantes base y el de GPU es el que ya se usa', () => {
-	for (const { name } of [MODEL_SMALL, MODEL_CPU, MODEL_GPU, MODEL_LARGE]) {
+	for (const { name } of [MODEL_SMALL, MODEL_CPU, MODEL_GPU, MODEL_MEDIUM, MODEL_LARGE]) {
 		assert.match(name, /^qwen2\.5-coder:.+-base/);
 	}
 	assert.equal(MODEL_GPU.name, OLLAMA_MODEL);
+});
+
+test('todo modelo de 3B lleva el aviso de licencia y ningún modelo rápido lo necesita', () => {
+	for (const model of [MODEL_SMALL, MODEL_CPU, MODEL_GPU, MODEL_MEDIUM, MODEL_LARGE]) {
+		assert.equal(model.restrictedLicense !== undefined, model.name.includes(':3b'), model.name);
+	}
+	for (const vramMiB of [undefined, 4096, 6144, 8192]) {
+		assert.equal(recommendModels(pc(16 * 1024, vramMiB)).fast.restrictedLicense, undefined);
+	}
 });
 
 test('lee el nombre y la memoria de la tarjeta', () => {

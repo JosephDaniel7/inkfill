@@ -1,0 +1,315 @@
+// Asistente del modo Local: comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte.
+// Nada se instala ni se descarga sin que el usuario lo confirme: el comando de instalación queda escrito
+// en la terminal, y es él quien pulsa Enter.
+
+import * as vscode from 'vscode';
+import { OllamaError } from '../backends/ollama';
+import type { OllamaBackend } from '../backends/ollama';
+import type { LocalModel } from '../setup/hardware';
+import type { LocalModelManager } from '../setup/localModel';
+import { describeProgress, installStep, isOllamaInstalled, startCommand } from '../setup/ollamaInstall';
+import { describeForLog } from './log';
+import { getQuality, setQuality } from './menu';
+
+/** Clave en globalState: el usuario no quiere ver el aviso al arrancar. */
+const DISMISSED_KEY = 'setup.dismissed';
+/** Prefijo en globalState: el usuario aceptó la licencia de un modelo. */
+const LICENSE_KEY = 'setup.license.';
+/** Tiempo máximo para saber si Ollama está en marcha. */
+const CHECK_TIMEOUT_MS = 3000;
+
+export interface SetupOptions {
+	ollama: Pick<OllamaBackend, 'isAvailable' | 'pull'>;
+	localModel: LocalModelManager;
+	globalState: vscode.Memento;
+	/** Las sugerencias de este proyecto salen de Local: por el modo o por "solo local". */
+	usesLocal: () => boolean;
+	/** Pasa a modo Nube, con su aviso de privacidad. */
+	useCloud: () => Promise<void>;
+	/** Se aborta cuando la extensión se cierra. */
+	lifetime: AbortSignal;
+	log: vscode.LogOutputChannel;
+}
+
+/** Botón de un mensaje y lo que hace al elegirlo. */
+interface Action extends vscode.MessageItem {
+	run: () => unknown;
+}
+
+export class SetupAssistant {
+	private readonly options: SetupOptions;
+	/** Descarga en curso: solo hay una a la vez. */
+	private downloading: LocalModel | undefined;
+
+	constructor(options: SetupOptions) {
+		this.options = options;
+	}
+
+	/** Al arrancar: solo avisa si se usa Local y falta algo, y nunca si el usuario pidió no verlo más. */
+	async offerAtStartup(): Promise<void> {
+		if (this.options.usesLocal() && !this.options.globalState.get<boolean>(DISMISSED_KEY, false)) {
+			await this.check(true);
+		}
+	}
+
+	/** Desde el menú o la paleta: comprueba todo y dice también si no falta nada. */
+	async run(): Promise<void> {
+		await this.check(false);
+	}
+
+	/** Ofrece descargar el modelo de Calidad, que se usa en cuanto esté listo. */
+	async offerQuality(model: LocalModel): Promise<void> {
+		const actions = [this.downloadAction(model)];
+		if (getQuality() === 'quality') {
+			// El ajuste pide Calidad: volver a Rápido evita que el aviso salga en cada arranque.
+			actions.push({ title: vscode.l10n.t('Keep Fast'), run: () => setQuality('fast') });
+		}
+		await ask(vscode.l10n.t(
+			'Inkfill: the Quality model ({0}) is not downloaded. Ollama can download it now: {1}. Your code is not sent.',
+			model.label,
+			model.download,
+		), actions);
+	}
+
+	/** El modelo no tiene límites de uso o el usuario ya aceptó su licencia. */
+	hasLicense({ restrictedLicense, name }: LocalModel): boolean {
+		return restrictedLicense === undefined || this.options.globalState.get<boolean>(LICENSE_KEY + name, false);
+	}
+
+	/** El ajuste pide un modelo cuya licencia no se ha aceptado: propone leerla o seguir con el rápido. */
+	async offerLicense(model: LocalModel): Promise<void> {
+		await ask(vscode.l10n.t('Inkfill: the Quality model ({0}) has a license you need to review first.', model.label), [
+			{
+				title: vscode.l10n.t('Review'),
+				run: async () => {
+					if (await this.acceptLicense(model)) {
+						await this.options.localModel.refresh();
+					}
+				},
+			},
+			{ title: vscode.l10n.t('Keep Fast'), run: () => setQuality('fast') },
+		]);
+	}
+
+	/**
+	 * Si la licencia de un modelo limita su uso, lo explica y pide confirmarlo una vez. Devuelve true si se puede
+	 * usar. Los modelos sin límite no muestran nada.
+	 */
+	async acceptLicense(model: LocalModel): Promise<boolean> {
+		const { globalState, log } = this.options;
+		const { restrictedLicense: license, name, label } = model;
+		if (license === undefined || this.hasLicense(model)) {
+			return true;
+		}
+		const accept: vscode.MessageItem = { title: vscode.l10n.t('I understand, use it') };
+		const keep: vscode.MessageItem = { title: vscode.l10n.t('Keep Fast'), isCloseAffordance: true };
+		const choice = await vscode.window.showWarningMessage(
+			vscode.l10n.t('The {0} model is only for research or evaluation', label),
+			{
+				modal: true,
+				detail: [
+					vscode.l10n.t(
+						'Its license ({0}) does not cover other uses. Commercial use needs a separate license from Alibaba Cloud.',
+						license.name,
+					),
+					vscode.l10n.t('The Fast model does not have this limit (Apache 2.0).'),
+					vscode.l10n.t('Read the license at {0}', license.url),
+				].join('\n\n'),
+			},
+			accept,
+			keep,
+		);
+		if (choice !== accept) {
+			log.info(`${name}: license notice declined`);
+			return false;
+		}
+		await globalState.update(LICENSE_KEY + name, true);
+		log.info(`${name}: license notice accepted`);
+		return true;
+	}
+
+	private async check(startup: boolean): Promise<void> {
+		const { ollama, localModel, lifetime } = this.options;
+		if (!(await ollama.isAvailable(AbortSignal.any([lifetime, AbortSignal.timeout(CHECK_TIMEOUT_MS)])))) {
+			await this.offerOllama(startup);
+			return;
+		}
+		const { fast, quality } = localModel.recommendation;
+		const wantsQuality = quality !== undefined && getQuality() === 'quality';
+		const qualityMissing = wantsQuality && await localModel.isMissing(quality);
+		// El rápido hace falta salvo que se use el de Calidad y ya esté descargado.
+		if ((!wantsQuality || qualityMissing) && await localModel.isMissing(fast)) {
+			await ask(vscode.l10n.t(
+				'Inkfill: local suggestions need the model {0}. Ollama can download it now: {1}. Your code is not sent.',
+				fast.name,
+				fast.download,
+			), [this.downloadAction(fast), ...this.otherActions(startup)]);
+			return;
+		}
+		if (startup) {
+			return;
+		}
+		// Carga el modelo si antes no se pudo. Si falta el de Calidad o su licencia, el aviso sale de aquí.
+		await localModel.refresh();
+		if (qualityMissing || (wantsQuality && !this.hasLicense(quality))) {
+			return;
+		}
+		const { name } = localModel.active;
+		vscode.window.showInformationMessage(localModel.isReady
+			? vscode.l10n.t('Inkfill: Local is ready. Ollama is running and has the model {0}.', name)
+			: vscode.l10n.t('Inkfill: Ollama has the model {0} but cannot load it. Details in the Output panel (Inkfill).', name));
+	}
+
+	/** Ollama no responde: ofrece instalarlo o, si ya está instalado, arrancarlo. */
+	private async offerOllama(startup: boolean): Promise<void> {
+		const { platform, env } = process;
+		if (!(await isOllamaInstalled(platform, env))) {
+			await ask(
+				vscode.l10n.t('Inkfill: local suggestions need Ollama, a free program that runs the model on this computer.'),
+				[{ title: vscode.l10n.t('Install Ollama'), run: () => this.install() }, ...this.otherActions(startup)],
+			);
+			return;
+		}
+		const command = await startCommand(platform);
+		await ask(
+			command === undefined
+				? vscode.l10n.t('Inkfill: Ollama is installed but not running. Open the Ollama app and choose Try Again.')
+				: vscode.l10n.t('Inkfill: Ollama is installed but not running.'),
+			[
+				command === undefined
+					? { title: vscode.l10n.t('Try Again'), run: () => this.run() }
+					: { title: vscode.l10n.t('Start Ollama'), run: () => this.runInTerminal(command) },
+				...this.otherActions(startup),
+			],
+		);
+	}
+
+	private async install(): Promise<void> {
+		const step = installStep(process.platform);
+		if (step.kind === 'terminal') {
+			await this.runInTerminal(step.command);
+			return;
+		}
+		await vscode.env.openExternal(vscode.Uri.parse(step.url));
+		await this.waitForUser(vscode.l10n.t('Inkfill: install Ollama from the page that just opened, then choose Continue.'));
+	}
+
+	/** Abre la terminal con el comando escrito, sin ejecutarlo: lo revisa y lo lanza el usuario. */
+	private async runInTerminal(command: string): Promise<void> {
+		const terminal = vscode.window.createTerminal({ name: 'Ollama' });
+		terminal.show();
+		terminal.sendText(command, false);
+		await this.waitForUser(
+			vscode.l10n.t('Inkfill: press Enter in the terminal to run the command. When it finishes, choose Continue.'),
+		);
+	}
+
+	/** Cuando el usuario termina su parte, vuelve a comprobar todo. */
+	private async waitForUser(message: string): Promise<void> {
+		await ask(message, [{ title: vscode.l10n.t('Continue'), run: () => this.run() }]);
+	}
+
+	private downloadAction(model: LocalModel): Action {
+		return { title: vscode.l10n.t('Download ({0})', model.download), run: () => this.download(model) };
+	}
+
+	/** Salidas para quien no quiere preparar Local ahora. */
+	private otherActions(startup: boolean): Action[] {
+		const actions: Action[] = [];
+		if (this.options.usesLocal()) {
+			actions.push({ title: vscode.l10n.t('Use Cloud'), run: () => this.options.useCloud() });
+		}
+		if (startup) {
+			actions.push({
+				title: vscode.l10n.t("Don't Show Again"),
+				run: () => this.options.globalState.update(DISMISSED_KEY, true),
+			});
+		}
+		return actions;
+	}
+
+	/** Descarga un modelo con progreso y opción de cancelar, y empieza a usarlo. */
+	private async download(model: LocalModel): Promise<void> {
+		const { localModel, log } = this.options;
+		if (this.downloading !== undefined) {
+			vscode.window.showInformationMessage(
+				vscode.l10n.t('Inkfill: {0} is still downloading. Wait for it to finish.', this.downloading.name),
+			);
+			return;
+		}
+		if (!(await this.acceptLicense(model))) {
+			return;
+		}
+		this.downloading = model;
+		log.info(`Downloading ${model.name} (${model.download})`);
+		try {
+			if (!(await this.pullWithProgress(model))) {
+				log.info('Download cancelled');
+				vscode.window.showInformationMessage(
+					vscode.l10n.t('Inkfill: download cancelled. Next time, it continues from where it stopped.'),
+				);
+				return;
+			}
+		} catch (err) {
+			if (this.options.lifetime.aborted) {
+				return;
+			}
+			log.error(`Download failed: ${describeForLog(err)}`);
+			const reason = err instanceof OllamaError ? err.message : vscode.l10n.t('unexpected error');
+			void ask(
+				vscode.l10n.t('Inkfill: the download failed ({0}).', reason),
+				[{ title: vscode.l10n.t('Try Again'), run: () => this.download(model) }],
+			);
+			return;
+		} finally {
+			this.downloading = undefined;
+		}
+		log.info(`Downloaded ${model.name}`);
+		if (model.name === localModel.recommendation.quality?.name) {
+			await setQuality('quality');
+		}
+		await localModel.refresh();
+	}
+
+	/** Pide la descarga a Ollama y muestra el avance. Devuelve false si el usuario la cancela. */
+	private async pullWithProgress(model: LocalModel): Promise<boolean> {
+		const { ollama, lifetime } = this.options;
+		return vscode.window.withProgress({
+			location: vscode.ProgressLocation.Notification,
+			title: vscode.l10n.t('Inkfill: downloading {0}', model.name),
+			cancellable: true,
+		}, async (progress, token) => {
+			const controller = new AbortController();
+			const subscription = token.onCancellationRequested(() => controller.abort());
+			let shown = -1;
+			try {
+				await ollama.pull(model.name, (step) => {
+					const { percent, amount } = describeProgress(step);
+					// Ollama informa muchas veces por segundo: solo se muestra cuando sube el porcentaje.
+					if (percent <= shown) {
+						return;
+					}
+					progress.report({
+						increment: percent - Math.max(shown, 0),
+						message: percent === 100 ? vscode.l10n.t('checking the files…') : `${percent}% (${amount})`,
+					});
+					shown = percent;
+				}, AbortSignal.any([lifetime, controller.signal]));
+				return true;
+			} catch (err) {
+				if (controller.signal.aborted) {
+					return false;
+				}
+				throw err;
+			} finally {
+				subscription.dispose();
+			}
+		});
+	}
+}
+
+/** Muestra un mensaje con botones y ejecuta el elegido. Cerrarlo no hace nada. */
+async function ask(message: string, actions: Action[]): Promise<void> {
+	const picked = await vscode.window.showInformationMessage(message, ...actions);
+	await picked?.run();
+}

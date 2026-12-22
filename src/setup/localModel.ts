@@ -15,13 +15,17 @@ export type LocalModelEvent =
 	| { kind: 'ready'; model: LocalModel; ms: number; fitsInGpu: boolean | undefined }
 	| { kind: 'failed'; model: LocalModel; err: unknown }
 	/** El ajuste pide Calidad, pero ese modelo no está descargado: se usa el rápido. */
-	| { kind: 'missing'; model: LocalModel };
+	| { kind: 'missing'; model: LocalModel }
+	/** El ajuste pide Calidad, pero falta aceptar la licencia de ese modelo: se usa el rápido. */
+	| { kind: 'license'; model: LocalModel };
 
 export interface LocalModelOptions {
 	ollama: Pick<OllamaBackend, 'hasModel' | 'preload' | 'unload' | 'fitsInGpu'>;
 	detect: () => Promise<Hardware>;
 	/** Lee el ajuste en cada cambio. */
 	quality: () => Quality;
+	/** El usuario aceptó la licencia del modelo, o no hace falta. */
+	licenseAccepted: (model: LocalModel) => boolean;
 	onEvent: (event: LocalModelEvent) => void;
 	/** Se aborta cuando la extensión se cierra. */
 	lifetime: AbortSignal;
@@ -35,6 +39,7 @@ export class LocalModelManager {
 	private models: Recommendation = { fast: MODEL_GPU };
 	private current: LocalModel = MODEL_GPU;
 	private hasGpu = false;
+	private loaded = false;
 	/** Los cambios van de uno en uno: dos seguidos no se pisan. */
 	private queue: Promise<void> = Promise.resolve();
 
@@ -52,6 +57,11 @@ export class LocalModelManager {
 		return this.models;
 	}
 
+	/** La última carga del modelo en uso terminó bien. */
+	get isReady(): boolean {
+		return this.loaded;
+	}
+
 	/** Detecta el equipo y elige el modelo. Devuelve el control en cuanto lo sabe: la carga sigue aparte. */
 	async start(): Promise<void> {
 		const chosen = this.options.detect().then(async (hardware) => {
@@ -63,12 +73,18 @@ export class LocalModelManager {
 		await chosen;
 	}
 
-	/** Aplica el ajuste actual. Si el modelo cambia, libera el anterior y carga el nuevo. */
+	/**
+	 * Aplica el ajuste actual. Si el modelo cambia, libera el anterior y carga el nuevo; si es el mismo,
+	 * solo lo carga si la vez anterior falló (por ejemplo, porque faltaba descargarlo). Nunca falla.
+	 */
 	refresh(): Promise<void> {
 		const change = async (): Promise<void> => {
 			const next = await this.choose();
 			const previous = this.current;
 			if (next.name === previous.name) {
+				if (!this.loaded) {
+					await this.load();
+				}
 				return;
 			}
 			this.current = next;
@@ -103,18 +119,27 @@ export class LocalModelManager {
 			this.options.onEvent({ kind: 'missing', model: quality });
 			return fast;
 		}
+		if (!this.options.licenseAccepted(quality)) {
+			this.options.onEvent({ kind: 'license', model: quality });
+			return fast;
+		}
 		return quality;
 	}
 
 	private async load(): Promise<void> {
 		const { ollama, lifetime, onEvent } = this.options;
 		const model = this.current;
+		this.loaded = false;
+		if (lifetime.aborted) {
+			return;
+		}
 		onEvent({ kind: 'loading', model });
 		const started = performance.now();
 		try {
 			await ollama.preload(lifetime);
 			const ms = Math.round(performance.now() - started);
 			const fitsInGpu = this.hasGpu ? await ollama.fitsInGpu(model.name, lifetime) : undefined;
+			this.loaded = true;
 			onEvent({ kind: 'ready', model, ms, fitsInGpu });
 		} catch (err) {
 			if (!lifetime.aborted) {
