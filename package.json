@@ -31,6 +31,12 @@
           "scope": "application",
           "description": "Where suggestions come from. Change it from the Inkfill item in the status bar: the first time, it shows the privacy notice and asks for the API key."
         },
+        "inkfill.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "language-overridable",
+          "description": "Turns Inkfill on or off. When it is off there are no suggestions, not even with the shortcut, and the local model leaves memory. You can also turn it off only for some languages."
+        },
         "inkfill.trigger": {
           "type": "string",
           "enum": [
@@ -146,6 +152,11 @@
       {
         "command": "inkfill.showMenu",
         "title": "Show Menu",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.toggleEnabled",
+        "title": "Turn On or Off",
         "category": "Inkfill"
       },
       {

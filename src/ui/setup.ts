@@ -9,7 +9,7 @@ import type { LocalModel } from '../setup/hardware';
 import type { LocalModelManager } from '../setup/localModel';
 import { describeProgress, installStep, isOllamaInstalled, startCommand } from '../setup/ollamaInstall';
 import { describeForLog } from './log';
-import { getQuality, setQuality } from './menu';
+import { getQuality, isEnabled, setEnabled, setQuality } from './menu';
 
 /** Clave en globalState: el usuario no quiere ver el aviso al arrancar. */
 const DISMISSED_KEY = 'setup.dismissed';
@@ -47,13 +47,24 @@ export class SetupAssistant {
 
 	/** Al arrancar: solo avisa si se usa Local y falta algo, y nunca si el usuario pidió no verlo más. */
 	async offerAtStartup(): Promise<void> {
-		if (this.options.usesLocal() && !this.options.globalState.get<boolean>(DISMISSED_KEY, false)) {
+		if (isEnabled() && this.options.usesLocal() && !this.options.globalState.get<boolean>(DISMISSED_KEY, false)) {
 			await this.check(true);
 		}
 	}
 
 	/** Desde el menú o la paleta: comprueba todo y dice también si no falta nada. */
 	async run(): Promise<void> {
+		if (!isEnabled()) {
+			// Con Inkfill desactivado no se carga ningún modelo, así que no se podría comprobar.
+			await ask(vscode.l10n.t('Inkfill is off. Turn it on to set up Local.'), [{
+				title: vscode.l10n.t('Turn On'),
+				run: async () => {
+					await setEnabled(true, this.options.log);
+					await this.check(false);
+				},
+			}]);
+			return;
+		}
 		await this.check(false);
 	}
 

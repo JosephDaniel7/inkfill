@@ -79,6 +79,7 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | `inkfill.mode` | `local` | De dónde salen las sugerencias: `local` o `cloud`. |
+| `inkfill.enabled` | `true` | Activa o desactiva Inkfill. Desactivado, no hay sugerencias ni con `Alt+\`, y el modelo local sale de la memoria. Puedes desactivarlo solo en algunos lenguajes. |
 | `inkfill.trigger` | `auto` | Cuándo sugiere en modo local: `auto`, al dejar de escribir, o `manual`, solo con `Alt+\`. En Markdown y texto plano es `manual`; puedes cambiarlo por lenguaje. |
 | `inkfill.local.quality` | `fast` | Modelo local: `fast` (Rápido) o `quality` (Calidad), si tu equipo lo tiene. |
 | `inkfill.cloud.provider` | `cloudflare` | Proveedor que recibe tu código en modo nube: `cloudflare`, `gemini` u `openrouter`. |

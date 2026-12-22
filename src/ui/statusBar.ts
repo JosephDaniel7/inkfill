@@ -1,5 +1,5 @@
 // Ítem de Inkfill en la barra de estado. Muestra el modo (Local o Nube) y el estado: cargando,
-// generando, listo, aviso o error. El tooltip da el tiempo y el modelo de la última sugerencia, y
+// generando, listo, aviso, error o desactivado. El tooltip da el tiempo y el modelo de la última sugerencia, y
 // un clic abre el menú.
 
 import * as vscode from 'vscode';
@@ -41,6 +41,7 @@ type Phase =
 
 export class InkfillStatusBar implements vscode.Disposable {
 	private readonly item: vscode.StatusBarItem;
+	private enabled = true;
 	private modeState: ModeState = {
 		mode: 'local', provider: DEFAULT_PROVIDER, localOnly: false, cloudReady: false,
 	};
@@ -57,6 +58,12 @@ export class InkfillStatusBar implements vscode.Disposable {
 		this.item.command = 'inkfill.showMenu';
 		this.render();
 		this.item.show();
+	}
+
+	/** Muestra si Inkfill está activado. Desactivado, no se ve nada más que eso. */
+	setEnabled(enabled: boolean): void {
+		this.enabled = enabled;
+		this.render();
 	}
 
 	/** Actualiza el modo que se muestra. */
@@ -126,6 +133,12 @@ export class InkfillStatusBar implements vscode.Disposable {
 
 	/** Dibuja el ítem según el modo y el estado. */
 	private render(): void {
+		if (!this.enabled) {
+			this.item.text = `$(circle-slash) ${vscode.l10n.t('Inkfill')}`;
+			this.item.tooltip = vscode.l10n.t('Inkfill is off. Click to turn it on.');
+			this.item.backgroundColor = undefined;
+			return;
+		}
 		const { mode, localOnly, cloudReady } = this.modeState;
 		// Con "solo local", el código de este proyecto no va a la nube: la barra muestra Local.
 		const cloud = mode === 'cloud' && !localOnly;

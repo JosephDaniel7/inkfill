@@ -8,7 +8,7 @@ import type { ProviderId } from '../backends/providers';
 import type { CompletionRequest } from '../backends/types';
 import type { RoutedCompletion, Router, RouteState } from '../router';
 import { describeForLog } from '../ui/log';
-import { getTrigger } from '../ui/menu';
+import { getTrigger, isEnabled } from '../ui/menu';
 import type { InkfillStatusBar } from '../ui/statusBar';
 import { AUTO_DELAY_MS, shouldSuggest, waitForPause } from './auto';
 import { SuggestionCache } from './cache';
@@ -57,7 +57,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		context: vscode.InlineCompletionContext,
 		token: vscode.CancellationToken,
 	): Promise<vscode.InlineCompletionItem[] | undefined> {
-		if (token.isCancellationRequested) {
+		if (token.isCancellationRequested || !isEnabled(document)) {
 			return undefined;
 		}
 		// Todo lo del documento se lee antes del primer await, porque después podría haber cambiado.

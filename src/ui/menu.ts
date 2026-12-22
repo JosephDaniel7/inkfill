@@ -23,6 +23,11 @@ export function getProvider(): ProviderId {
 	return cleanProvider(vscode.workspace.getConfiguration('inkfill.cloud').get('provider'));
 }
 
+/** Ajuste inkfill.enabled, que puede cambiar por lenguaje. Sin documento, el valor general. */
+export function isEnabled(document: vscode.TextDocument | null = null): boolean {
+	return vscode.workspace.getConfiguration('inkfill', document).get('enabled') !== false;
+}
+
 /** Ajuste inkfill.trigger, que puede cambiar por lenguaje. Sin documento, el valor general. */
 export function getTrigger(document: vscode.TextDocument | null = null): Trigger {
 	return vscode.workspace.getConfiguration('inkfill', document).get('trigger') === 'manual' ? 'manual' : 'auto';
@@ -70,6 +75,15 @@ export async function switchToLocal(log: vscode.LogOutputChannel): Promise<void>
 /** Alterna entre Local y Nube (comando de la paleta). */
 export function toggleMode(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
 	return getMode() === 'cloud' ? switchToLocal(log) : switchToCloud(apiKey, privacy, log);
+}
+
+/** Activa o desactiva Inkfill. No cambia lo que esté ajustado para un lenguaje concreto. */
+export async function setEnabled(enabled: boolean, log: vscode.LogOutputChannel): Promise<void> {
+	const config = vscode.workspace.getConfiguration('inkfill');
+	// Si el proyecto lo fija en sus ajustes, ese valor manda sobre el del usuario: se cambia ahí.
+	const inProject = config.inspect('enabled')?.workspaceValue !== undefined;
+	await config.update('enabled', enabled, inProject ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+	log.info(`Inkfill: ${enabled ? 'on' : 'off'}`);
 }
 
 /** Activa o desactiva las sugerencias automáticas. No cambia lo que esté ajustado para un lenguaje concreto. */
@@ -165,6 +179,18 @@ export async function showMenu(
 	setup: SetupAssistant,
 	log: vscode.LogOutputChannel,
 ): Promise<void> {
+	if (!isEnabled()) {
+		const on: MenuItem = {
+			label: `$(play) ${vscode.l10n.t('Turn on Inkfill')}`,
+			detail: vscode.l10n.t('Suggestions come back and the local model loads again.'),
+			run: () => setEnabled(true, log),
+		};
+		await (await vscode.window.showQuickPick([on], {
+			title: vscode.l10n.t('Inkfill'),
+			placeHolder: vscode.l10n.t('Inkfill is off'),
+		}))?.run();
+		return;
+	}
 	const mode = getMode();
 	const provider = getProvider();
 	const { name } = PROVIDERS[provider];
@@ -230,6 +256,11 @@ export async function showMenu(
 		description: privacy.localOnly ? vscode.l10n.t('On') : vscode.l10n.t('Off'),
 		detail: vscode.l10n.t('Its code is never sent to the cloud, even in Cloud mode.'),
 		run: () => privacy.toggleLocalOnly(),
+	});
+	items.push({
+		label: `$(circle-slash) ${vscode.l10n.t('Turn off Inkfill')}`,
+		detail: vscode.l10n.t('No suggestions, not even with the shortcut. The local model leaves memory.'),
+		run: () => setEnabled(false, log),
 	});
 	const picked = await vscode.window.showQuickPick(items, {
 		title: vscode.l10n.t('Inkfill'),

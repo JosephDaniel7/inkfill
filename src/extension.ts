@@ -19,7 +19,8 @@ import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
 import {
-	getMode, getProvider, getQuality, selectProvider, showMenu, switchToCloud, toggleMode, toggleQuality,
+	getMode, getProvider, getQuality, isEnabled, selectProvider, setEnabled, showMenu, switchToCloud, toggleMode,
+	toggleQuality,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
 import { SetupAssistant } from './ui/setup';
@@ -102,6 +103,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	const localModel: LocalModelManager = new LocalModelManager({
 		ollama,
 		detect: detectHardware,
+		enabled: isEnabled,
 		quality: getQuality,
 		licenseAccepted: (model) => setup.hasLicense(model),
 		onEvent: onLocalModel,
@@ -126,6 +128,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			await modelChosen;
 			await setup.run();
 		}),
+		vscode.commands.registerCommand('inkfill.toggleEnabled', () => setEnabled(!isEnabled(), log)),
 		vscode.commands.registerCommand('inkfill.toggleMode', () => toggleMode(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.toggleQuality', async () => {
 			await modelChosen;
@@ -173,8 +176,16 @@ export function activate(context: vscode.ExtensionContext): void {
 		);
 	};
 	refreshMode();
+	let enabled = isEnabled();
+	status.setEnabled(enabled);
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeConfiguration((event) => {
+			// Solo cuenta el valor general: si cambia para un lenguaje, los demás siguen usando el modelo.
+			if (event.affectsConfiguration('inkfill.enabled') && isEnabled() !== enabled) {
+				enabled = !enabled;
+				status.setEnabled(enabled);
+				void localModel.refresh();
+			}
 			if (event.affectsConfiguration('inkfill.mode') || event.affectsConfiguration('inkfill.cloud.provider')) {
 				refreshMode();
 			}

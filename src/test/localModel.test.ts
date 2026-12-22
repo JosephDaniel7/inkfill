@@ -15,6 +15,7 @@ function setup(over: {
 	hardware?: Hardware;
 	quality?: Quality;
 	licenseAccepted?: () => boolean;
+	enabled?: () => boolean;
 	ollama?: Partial<LocalModelOptions['ollama']>;
 } = {}): {
 	manager: LocalModelManager;
@@ -36,6 +37,7 @@ function setup(over: {
 			...over.ollama,
 		},
 		detect: async () => over.hardware ?? WITH_GPU,
+		enabled: over.enabled ?? (() => true),
 		quality: () => quality,
 		licenseAccepted: over.licenseAccepted ?? (() => true),
 		onEvent: (event) => {
@@ -158,6 +160,33 @@ test('si se pide, carga de nuevo el modelo en uso, por si Ollama se reinició', 
 	assert.equal(seen.filter((line) => line.startsWith('preload')).length, 1);
 	await manager.refresh(true);
 	assert.deepEqual(seen.slice(3), ['loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
+});
+
+test('al desactivar Inkfill libera el modelo y al activarlo lo carga de nuevo', async () => {
+	let enabled = true;
+	const { manager, seen } = setup({ enabled: () => enabled });
+	await manager.start();
+	enabled = false;
+	await manager.refresh();
+	assert.deepEqual(seen.slice(3), [`unload ${MODEL_GPU.name}`]);
+	assert.equal(manager.isReady, false);
+	enabled = true;
+	await manager.refresh();
+	assert.deepEqual(seen.slice(4), ['loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
+});
+
+test('desactivado, no carga nada al arrancar ni avisa de lo que falta para Calidad', async () => {
+	let enabled = false;
+	const { manager, seen } = setup({
+		enabled: () => enabled, quality: 'quality', ollama: { hasModel: async (name) => name === MODEL_GPU.name },
+	});
+	await manager.start();
+	await settle();
+	assert.deepEqual(seen, []);
+	assert.equal(manager.recommendation.quality, MODEL_MEDIUM);
+	enabled = true;
+	await manager.refresh();
+	assert.deepEqual(seen, ['missing 3B', 'loading 1.5B', 'preload 1.5B', 'ready 1.5B gpu=true']);
 });
 
 test('un fallo al liberar el modelo anterior no impide el cambio', async () => {

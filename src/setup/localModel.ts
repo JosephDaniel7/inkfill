@@ -22,6 +22,8 @@ export type LocalModelEvent =
 export interface LocalModelOptions {
 	ollama: Pick<OllamaBackend, 'hasModel' | 'preload' | 'unload' | 'fitsInGpu'>;
 	detect: () => Promise<Hardware>;
+	/** Inkfill está activado. Si no, no se carga ningún modelo. */
+	enabled: () => boolean;
 	/** Lee el ajuste en cada cambio. */
 	quality: () => Quality;
 	/** El usuario aceptó la licencia del modelo, o no hace falta. */
@@ -67,19 +69,25 @@ export class LocalModelManager {
 		const chosen = this.options.detect().then(async (hardware) => {
 			this.hasGpu = hardware.gpu !== undefined || hardware.appleSilicon;
 			this.models = recommendModels(hardware);
-			this.current = await this.choose();
+			this.current = this.options.enabled() ? await this.choose() : this.models.fast;
 		});
-		this.queue = chosen.then(() => this.load());
+		this.queue = chosen.then(() => (this.options.enabled() ? this.load() : undefined));
 		await chosen;
 	}
 
 	/**
 	 * Aplica el ajuste actual. Si el modelo cambia, libera el anterior y carga el nuevo; si es el mismo,
 	 * solo lo carga si la vez anterior falló (por ejemplo, porque faltaba descargarlo). Con `reload` lo carga
-	 * siempre: Ollama pudo reiniciarse y olvidarlo; si aún lo tiene en memoria, es inmediato. Nunca falla.
+	 * siempre: Ollama pudo reiniciarse y olvidarlo; si aún lo tiene en memoria, es inmediato. Con Inkfill
+	 * desactivado, solo libera el modelo. Nunca falla.
 	 */
 	refresh(reload = false): Promise<void> {
 		const change = async (): Promise<void> => {
+			if (!this.options.enabled()) {
+				this.loaded = false;
+				await this.release(this.current);
+				return;
+			}
 			const next = await this.choose();
 			const previous = this.current;
 			if (next.name === previous.name) {
@@ -89,11 +97,7 @@ export class LocalModelManager {
 				return;
 			}
 			this.current = next;
-			try {
-				await this.options.ollama.unload(previous.name, this.options.lifetime);
-			} catch {
-				// No impide el cambio: Ollama lo libera solo cuando necesita la memoria.
-			}
+			await this.release(previous);
 			await this.load();
 		};
 		this.queue = this.queue.then(change, change);
@@ -125,6 +129,15 @@ export class LocalModelManager {
 			return fast;
 		}
 		return quality;
+	}
+
+	/** Saca un modelo de la memoria. Si no se puede, no pasa nada: Ollama lo libera solo tras un rato sin uso. */
+	private async release({ name }: LocalModel): Promise<void> {
+		try {
+			await this.options.ollama.unload(name, this.options.lifetime);
+		} catch {
+			// Ollama no responde o no tiene ese modelo.
+		}
 	}
 
 	private async load(): Promise<void> {
