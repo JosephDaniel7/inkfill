@@ -1,10 +1,13 @@
-// Credenciales de los proveedores de nube: se piden en un campo y se guardan solo en SecretStorage,
-// el almacén cifrado de VS Code. Nunca van a los ajustes, los registros ni el código.
+// Credenciales de los proveedores de nube: se piden en un campo, o en OpenRouter iniciando sesión en el navegador,
+// y se guardan solo en SecretStorage, el almacén cifrado de VS Code. Nunca van a los ajustes, los registros ni el código.
 
 import * as vscode from 'vscode';
 import { isAccountId } from '../backends/cloudflare';
+import { LoginError, loginWithOpenRouter, SPENDING_LIMIT_USD } from '../backends/openrouterLogin';
 import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
+import { describeForLog } from './log';
+import { loginPage } from './loginPage';
 
 /** Nombres con los que se guardan en SecretStorage; cada extensión tiene su propio espacio. */
 const KEY_IDS: Readonly<Record<ProviderId, string>> = {
@@ -19,10 +22,15 @@ const SECRET_IDS = new Set([...Object.values(KEY_IDS), ACCOUNT_ID]);
 export class ApiKeyStore {
 	private readonly secrets: vscode.SecretStorage;
 	private readonly log: vscode.LogOutputChannel;
+	/** Se aborta cuando la extensión se cierra. */
+	private readonly lifetime: AbortSignal;
+	/** Inicio de sesión en curso: uno nuevo lo cancela. */
+	private login: AbortController | undefined;
 
-	constructor(secrets: vscode.SecretStorage, log: vscode.LogOutputChannel) {
+	constructor(secrets: vscode.SecretStorage, log: vscode.LogOutputChannel, lifetime: AbortSignal) {
 		this.secrets = secrets;
 		this.log = log;
+		this.lifetime = lifetime;
 	}
 
 	/** La key guardada de un proveedor; undefined si no hay. */
@@ -52,8 +60,89 @@ export class ApiKeyStore {
 		});
 	}
 
-	/** Pide las credenciales de un proveedor y las guarda. Devuelve false si el usuario cancela. */
+	/** Pide las credenciales de un proveedor y las guarda. Devuelve false si el usuario cancela o si no se consiguen. */
 	async prompt(provider: ProviderId): Promise<boolean> {
+		if (provider !== 'openrouter') {
+			return this.paste(provider);
+		}
+		const signIn: vscode.QuickPickItem = {
+			label: `$(sign-in) ${vscode.l10n.t('Sign in with your browser')}`,
+			detail: vscode.l10n.t(
+				'OpenRouter creates a key for Inkfill. It suggests a spending limit of USD {0}, which you can change there.',
+				SPENDING_LIMIT_USD,
+			),
+		};
+		const paste: vscode.QuickPickItem = {
+			label: `$(key) ${vscode.l10n.t('Paste an API key')}`,
+			detail: vscode.l10n.t('If you already have one.'),
+		};
+		const picked = await vscode.window.showQuickPick([signIn, paste], {
+			title: vscode.l10n.t('Inkfill: Connect to OpenRouter'),
+			ignoreFocusOut: true,
+		});
+		if (picked === undefined) {
+			return false;
+		}
+		return picked === signIn ? this.signIn() : this.paste(provider);
+	}
+
+	/** Consigue una key de OpenRouter con el navegador. Si falla, ofrece repetirlo o pegarla. */
+	private async signIn(): Promise<boolean> {
+		this.login?.abort();
+		const login = new AbortController();
+		this.login = login;
+		const signal = AbortSignal.any([this.lifetime, login.signal]);
+		try {
+			const key = await vscode.window.withProgress({
+				location: vscode.ProgressLocation.Notification,
+				title: vscode.l10n.t('Inkfill: approve the access to OpenRouter in your browser…'),
+				cancellable: true,
+			}, async (_progress, token) => {
+				const subscription = token.onCancellationRequested(() => login.abort());
+				try {
+					return await loginWithOpenRouter({
+						openBrowser: (url) => vscode.env.openExternal(vscode.Uri.parse(url)),
+						externalUrl: async (url) => (await vscode.env.asExternalUri(vscode.Uri.parse(url))).toString(true),
+						pages: {
+							approved: loginPage('approved', {
+								start: vscode.l10n.t('Approved.'),
+								end: vscode.l10n.t('Back to your code.'),
+								detail: vscode.l10n.t('VS Code is finishing the connection. You can close this tab.'),
+							}),
+							denied: loginPage('denied', {
+								start: vscode.l10n.t('Not approved.'),
+								end: vscode.l10n.t('Nothing has changed.'),
+								detail: vscode.l10n.t('To try again or paste an API key, go back to VS Code. You can close this tab.'),
+							}),
+						},
+						signal,
+					});
+				} finally {
+					subscription.dispose();
+				}
+			});
+			await this.secrets.store(KEY_IDS.openrouter, key);
+		} catch (err) {
+			if (signal.aborted) {
+				this.log.info('OpenRouter sign-in cancelled');
+				return false;
+			}
+			this.log.error(`OpenRouter sign-in failed: ${describeForLog(err)}`);
+			const again = vscode.l10n.t('Try Again');
+			const paste = vscode.l10n.t('Paste an API Key');
+			const choice = await vscode.window.showWarningMessage(describeLoginError(err), again, paste);
+			if (choice === undefined) {
+				return false;
+			}
+			return choice === again ? this.signIn() : this.paste('openrouter');
+		}
+		this.log.info('OpenRouter sign-in completed: API key saved');
+		vscode.window.showInformationMessage(vscode.l10n.t('Inkfill: connected to OpenRouter.'));
+		return true;
+	}
+
+	/** Pide las credenciales en un campo de texto y las guarda. Devuelve false si el usuario cancela. */
+	private async paste(provider: ProviderId): Promise<boolean> {
 		const { name, keyUrl } = PROVIDERS[provider];
 		let accountId: string | undefined;
 		if (provider === 'cloudflare') {
@@ -99,6 +188,22 @@ export class ApiKeyStore {
 		}
 		this.log.info(`${name} API key removed`);
 		vscode.window.showInformationMessage(vscode.l10n.t('Inkfill: {0} API key removed.', name));
+	}
+}
+
+/** Por qué no se pudo iniciar sesión. */
+function describeLoginError(err: unknown): string {
+	switch (err instanceof LoginError ? err.kind : undefined) {
+		case 'browser':
+			return vscode.l10n.t('Inkfill: the browser was not opened, so you are not signed in to OpenRouter.');
+		case 'timeout':
+			return vscode.l10n.t('Inkfill: the OpenRouter sign-in expired because it was not approved in time.');
+		case 'denied':
+			return vscode.l10n.t('Inkfill: the access to OpenRouter was not approved.');
+		case 'unreachable':
+			return vscode.l10n.t("Inkfill: can't reach OpenRouter to finish signing in. Check your internet connection.");
+		default:
+			return vscode.l10n.t('Inkfill: could not sign in to OpenRouter. Details in the Output panel (Inkfill).');
 	}
 }
 

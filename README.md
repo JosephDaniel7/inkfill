@@ -57,9 +57,9 @@ Viene apagado. Eliges un proveedor y usas tu propia key; solo ese proveedor reci
 1. Consigue la key de tu proveedor:
    - **Cloudflare:** en [Workers AI](https://dash.cloudflare.com/?to=/:account/ai/workers-ai), elige "Use REST API" y luego "Create a Workers AI API Token". Copia el token y el ID de cuenta (Account ID): necesitas los dos.
    - **Google Gemini:** créala en [AI Studio](https://aistudio.google.com/api-keys).
-   - **OpenRouter:** créala en [su página de keys](https://openrouter.ai/settings/keys). Ponle un límite de gasto bajo, por ejemplo USD 1.
+   - **OpenRouter:** no hace falta copiar nada. En el paso 3, elige "Sign in with your browser" y aprueba el acceso: OpenRouter crea una key para Inkfill y propone un límite de gasto de USD 1, que puedes cambiar. Si prefieres pegarla, créala en [su página de keys](https://openrouter.ai/settings/keys).
 2. Haz clic en Inkfill en la barra de estado. Si no vas a usar Cloudflare, elige tu proveedor en "Cloud provider".
-3. Elige "Switch to Cloud", lee y acepta el aviso de privacidad, y pega la key. Se guarda en el almacenamiento seguro de VS Code.
+3. Elige "Switch to Cloud", lee y acepta el aviso de privacidad, y pega la key o inicia sesión. La key se guarda en el almacenamiento seguro de VS Code.
 
 Para volver, elige "Switch to Local" en el mismo menú.
 
@@ -86,6 +86,7 @@ En modo nube, el menú y el texto de la barra al pasar el cursor muestran cómo 
 - **Un aviso por proveedor:** aceptar uno no vale para los otros. Los de Cloudflare y OpenRouter se aceptan una vez para todos tus proyectos; el de Gemini, en cada proyecto.
 - **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
 - **OpenRouter:** con los modelos por defecto, el código llega a Google AI Studio que, según OpenRouter, guarda los datos 55 días y no entrena con ellos. Google recibe también un identificador de tu cuenta de OpenRouter convertido en un código (*hash*). Si cambias los modelos, revisa las condiciones de su proveedor.
+- **Inicio de sesión con OpenRouter:** el navegador vuelve a una dirección temporal que solo escucha en tu equipo y se cierra al terminar, o a los 5 minutos. A OpenRouter solo le llegan códigos temporales, esa dirección y el nombre "Inkfill", nunca tu código.
 - **Archivos que nunca se envían:** `.env`, `.env.*`, `*.env`, `*.pem`, `*.key` y claves SSH como `id_rsa` o `id_ed25519`. Se reconocen por el nombre: una clave escrita en otro archivo sí se enviaría.
 - **Solo local:** la opción "This project: Local only" del menú impide que el código de ese proyecto vaya a la nube o a un Ollama en otro equipo.
 

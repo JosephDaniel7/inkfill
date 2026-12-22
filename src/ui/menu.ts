@@ -349,8 +349,9 @@ export async function showMenu(
 			run: () => vscode.env.openExternal(vscode.Uri.parse(usageUrl)),
 		});
 	}
+	const setKey = provider === 'openrouter' ? vscode.l10n.t('Connect to {0}', name) : vscode.l10n.t('Set {0} API Key', name);
 	items.push({
-		label: `$(key) ${hasKey ? vscode.l10n.t('Replace {0} API Key', name) : vscode.l10n.t('Set {0} API Key', name)}`,
+		label: `$(key) ${hasKey ? vscode.l10n.t('Replace {0} API Key', name) : setKey}`,
 		run: () => apiKey.prompt(provider),
 	});
 	if (hasKey) {

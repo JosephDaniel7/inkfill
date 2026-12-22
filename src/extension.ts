@@ -33,10 +33,10 @@ import { InkfillStatusBar } from './ui/statusBar';
 export function activate(context: vscode.ExtensionContext): void {
 	const log = createLog();
 	const status = new InkfillStatusBar();
-	const apiKey = new ApiKeyStore(context.secrets, log);
-	const privacy = new Privacy(context.globalState, context.workspaceState, log);
 	// Al cerrar la extensión se cortan las peticiones que no dependen de una sugerencia, como cargar el modelo.
 	const lifetime = new AbortController();
+	const apiKey = new ApiKeyStore(context.secrets, log, lifetime.signal);
+	const privacy = new Privacy(context.globalState, context.workspaceState, log);
 	context.subscriptions.push(log, status, privacy, { dispose: () => lifetime.abort() });
 
 	// Backends: Ollama, en esta máquina salvo que el ajuste diga otra, y un proveedor de nube. El router elige en cada petición.
