@@ -12,6 +12,8 @@ export interface CompletionRequest {
 	maxTokens: number;
 	/** Secuencias de parada; vacía si no hay. */
 	stop: string[];
+	/** Fragmentos de otros archivos abiertos, escritos como comentarios. Solo para Local: el router los quita antes de la nube. */
+	otherFiles?: string;
 	/** Este código no puede salir del equipo: ni a la nube ni a un Ollama que corra en otro. */
 	keepHere?: boolean;
 }

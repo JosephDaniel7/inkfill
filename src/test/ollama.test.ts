@@ -341,3 +341,16 @@ test('no sigue redirecciones, que podrían llevar el código a otra dirección',
 	await assert.rejects(new OllamaBackend({ fetchFn: fn }).complete(request, never), isOllamaError('http'));
 	assert.deepEqual(calls.map(({ init }) => init.redirect), ['manual']);
 });
+
+test('los fragmentos de otros archivos van delante del código', async () => {
+	let prompt: unknown;
+	const { fetchFn } = fakeOllama([OLLAMA_MODEL], (_path, body) => {
+		prompt = body.prompt;
+		return json(200, { response: 'b();' });
+	});
+	const backend = new OllamaBackend({ fetchFn });
+	await backend.complete({ ...request, otherFiles: '// File: a.ts\n\n' }, never);
+	assert.equal(prompt, '// File: a.ts\n\na();\n');
+	await backend.complete(request, never);
+	assert.equal(prompt, 'a();\n');
+});

@@ -69,6 +69,11 @@ export class LocalModelManager {
 		return this.models;
 	}
 
+	/** Este equipo tiene una gráfica compatible. */
+	get usesGpu(): boolean {
+		return this.hasGpu;
+	}
+
 	/** La última carga del modelo en uso terminó bien. */
 	get isReady(): boolean {
 		return this.loaded;

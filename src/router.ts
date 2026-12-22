@@ -90,7 +90,9 @@ export class Router {
 			return this.askLocal(req, state, route.reason, signal);
 		}
 		try {
-			return { ...(await this.clouds[provider].complete(req, signal)), backend: 'cloud' };
+			// Los fragmentos de otros archivos nunca van a la nube: el aviso de privacidad no los incluye.
+			const cloudReq = { ...req, otherFiles: undefined };
+			return { ...(await this.clouds[provider].complete(cloudReq, signal)), backend: 'cloud' };
 		} catch (err) {
 			if (signal.aborted) {
 				throw err;

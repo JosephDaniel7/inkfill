@@ -9,6 +9,7 @@ Extensión de VS Code para autocompletar código con IA (inteligencia artificial
 - **Sugerencias locales automáticas:** al dejar de escribir aparece una sugerencia en gris; Tab la acepta. También puedes pedirla con `Alt+\`. La genera un modelo que corre en tu propio equipo con [Ollama](https://ollama.com): tu código no sale de él.
 - **Asistente:** comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte. No hace nada sin que lo confirmes.
 - **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento, o elegir otro que ya tengas en Ollama.
+- **Contexto de otros archivos:** el modelo local también ve fragmentos de tus otras pestañas del mismo proyecto, para usar las funciones que ya tienes en vez de inventarlas.
 - **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código solo se envía cuando pulsas `Alt+\`.
 - **Barra de estado:** indica el modo (local o nube), si el modelo está cargando, listo o con error, y cuánto tardó la última sugerencia. Un clic abre el menú.
 - **Precarga:** al abrir VS Code, el modelo se carga en memoria para que la primera sugerencia sea rápida.
@@ -38,6 +39,7 @@ Puedes repetir la comprobación con "Set up Local" en el menú. Si prefieres hac
 - **Otro modelo:** en el menú, "Local model" muestra también los que tengas en Ollama y sepan rellenar huecos (FIM, *Fill-In-the-Middle*). Si el que eliges no se puede usar, Inkfill avisa y sigue con el recomendado. Revisa su licencia: Inkfill solo avisa de la del Qwen2.5 de 3B.
 - **Licencia del 3B:** la Qwen Research License solo permite usarlo para investigación o evaluación; el uso comercial necesita permiso de Alibaba Cloud. Inkfill lo avisa antes de usarlo. Los demás modelos de la tabla tienen licencia Apache 2.0, sin ese límite.
 - **Velocidad:** en una laptop con una RTX 3060 de 6 GB, la mitad de las sugerencias tardó menos de 0,4 s con el Rápido y menos de 0,8 s con el 3B. En una prueba corta escribiendo código, el 3B subió a 1,2 s. A eso se suma la espera de 0,25 s al dejar de escribir.
+- **Con otras pestañas como contexto:** en 70 líneas de este proyecto que usan algo definido en otro archivo, el Rápido acertó 39, frente a 31 sin contexto. En líneas cualesquiera no hubo una diferencia clara. A cambio, la primera sugerencia al llegar a otra parte del código tardó unos 0,4 s más; al seguir escribiendo, lo mismo.
 - **Sin probar:** solo hemos usado Inkfill en ese equipo, con WSL. Las demás filas salen del tamaño de cada modelo.
 
 ## Modo nube (opcional)
@@ -70,7 +72,8 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 ### Privacidad
 
 - **Modo local:** tu código no sale de tu equipo. Al descargar un modelo, Inkfill solo le pasa su nombre a Ollama, que lo baja de su registro en internet.
-- **Ollama en otro equipo:** si cambias `inkfill.local.endpoint` a la dirección de otro equipo, el código alrededor del cursor sale del tuyo, también con las sugerencias automáticas. Inkfill lo explica y no envía nada hasta que aceptes esa dirección. Con `http://` el código viaja sin cifrar: úsalo solo en una red de confianza.
+- **Fragmentos de otras pestañas:** solo se usan en local, nunca van a la nube, y no se toman de archivos sensibles ni de otros proyectos. Son 3.000 caracteres como máximo.
+- **Ollama en otro equipo:** si cambias `inkfill.local.endpoint` a la dirección de otro equipo, el código alrededor del cursor sale del tuyo, también con las sugerencias automáticas. Inkfill lo explica y no envía nada hasta que aceptes esa dirección. Con `http://` el código viaja sin cifrar: úsalo solo en una red de confianza. Los fragmentos de otras pestañas solo se envían ahí si pones `inkfill.context.otherFiles` en `on`.
 - **Qué se envía en modo nube:** al pedir una sugerencia, el lenguaje del archivo y el código alrededor del cursor: por defecto, hasta 150 líneas antes y 50 después, y nunca más de 8.000 caracteres. Un archivo corto puede caber entero.
 - **Un aviso por proveedor:** aceptar uno no vale para los otros. Los de Cloudflare y OpenRouter se aceptan una vez para todos tus proyectos; el de Gemini, en cada proyecto.
 - **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
@@ -92,6 +95,7 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 | `inkfill.cloud.models` | Gemma 4 26B y 31B gratuitas | Solo para OpenRouter: modelos, en orden de preferencia. Un modelo de pago se cobraría a tu cuenta. |
 | `inkfill.context.linesBefore` | 150 | Líneas antes del cursor que se envían al modelo (de 10 a 1000). |
 | `inkfill.context.linesAfter` | 50 | Líneas después del cursor que se envían al modelo (de 0 a 500). |
+| `inkfill.context.otherFiles` | `auto` | Fragmentos de otras pestañas para el modelo local: `auto` (solo con una tarjeta gráfica compatible y Ollama en este equipo), `on` u `off`. |
 
 `inkfill.mode`, `inkfill.local.quality`, `inkfill.local.model`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
 

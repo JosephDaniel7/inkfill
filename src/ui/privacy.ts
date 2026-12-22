@@ -7,6 +7,7 @@ import type { Endpoint } from '../backends/endpoint';
 import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
 import { clampSetting, LINES_AFTER, LINES_BEFORE, MAX_PREFIX_CHARS, MAX_SUFFIX_CHARS } from '../completion/context';
+import { MAX_OTHER_CHARS } from '../completion/neighbors';
 import { getEndpoint } from './menu';
 
 /** Aviso de un proveedor: aceptar uno no vale para los demás. */
@@ -76,6 +77,10 @@ export class Privacy implements vscode.Disposable {
 				maxChars,
 			),
 		];
+		detail.push(vscode.l10n.t(
+			'If the setting inkfill.context.otherFiles is on, it also sends fragments of the other files open in the same project ({0} characters at most).',
+			MAX_OTHER_CHARS,
+		));
 		if (!endpoint.encrypted) {
 			detail.push(vscode.l10n.t(
 				'This address uses http, so the code travels unencrypted and others on the network could read it. Use it only on a network you trust.',

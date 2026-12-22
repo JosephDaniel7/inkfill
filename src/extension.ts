@@ -9,6 +9,7 @@ import { cleanModelList, OpenRouterBackend } from './backends/openrouter';
 import type { ProviderId } from './backends/providers';
 import { SimulatedFailureBackend } from './backends/simulated';
 import type { Backend } from './backends/types';
+import { OtherFiles } from './completion/otherFiles';
 import { InkfillCompletionProvider } from './completion/provider';
 import { isSensitiveFile } from './completion/sensitive';
 import { Router } from './router';
@@ -19,7 +20,7 @@ import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
 import {
-	getEndpoint, getLocalModel, getMode, getProvider, getQuality, isEnabled, selectModel, selectProvider, setEnabled,
+	getEndpoint, getLocalModel, getMode, getOtherFiles, getProvider, getQuality, isEnabled, selectModel, selectProvider, setEnabled,
 	showMenu, switchToCloud, toggleMode,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
@@ -232,11 +233,17 @@ export function activate(context: vscode.ExtensionContext): void {
 		};
 	};
 
+	// Las otras pestañas alargan lo que lee el modelo: en automático, solo con una gráfica y con Ollama en este equipo.
+	const otherFiles = new OtherFiles(() => {
+		const setting = getOtherFiles();
+		return setting === 'on' || (setting === 'auto' && localModel.usesGpu && getEndpoint()?.remote === false);
+	});
+
 	// Archivos guardados y sin guardar; el proveedor decide cuándo responder.
 	context.subscriptions.push(
 		vscode.languages.registerInlineCompletionItemProvider(
 			[{ scheme: 'file' }, { scheme: 'untitled' }],
-			new InkfillCompletionProvider(router, routeState, () => localModel.active.name, status, log),
+			new InkfillCompletionProvider(router, routeState, () => localModel.active.name, otherFiles, status, log),
 		),
 	);
 }

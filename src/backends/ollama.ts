@@ -117,7 +117,7 @@ export class OllamaBackend implements Backend {
 		this.loading?.controller.abort();
 	}
 
-	/** Pide la sugerencia: prompt = código antes del cursor, suffix = código después. */
+	/** Pide la sugerencia: prompt = fragmentos de otros archivos y código antes del cursor, suffix = código después. */
 	async complete(req: CompletionRequest, signal: AbortSignal): Promise<Completion> {
 		const { model } = this;
 		// Se lee una vez: el código va a la misma dirección que se comprueba aquí, aunque el ajuste cambie mientras tanto.
@@ -139,7 +139,7 @@ export class OllamaBackend implements Backend {
 		}
 		const data = await this.generate({
 			model,
-			prompt: req.prefix,
+			prompt: (req.otherFiles ?? '') + req.prefix,
 			suffix: req.suffix,
 			keep_alive: KEEP_ALIVE,
 			options,

@@ -17,6 +17,8 @@ import type { SetupAssistant } from './setup';
 
 export type Mode = 'local' | 'cloud';
 export type Trigger = 'auto' | 'manual';
+/** Cuándo se usan las otras pestañas como contexto: `auto` es solo si este equipo tiene una gráfica compatible. */
+export type OtherFilesSetting = 'auto' | 'on' | 'off';
 
 /** Modo elegido en el ajuste inkfill.mode. Cualquier otro valor cuenta como Local. */
 export function getMode(): Mode {
@@ -118,6 +120,12 @@ export async function setLocalModel(name: string): Promise<void> {
 /** Dirección de Ollama en el ajuste inkfill.local.endpoint; undefined si no es válida. */
 export function getEndpoint(): Endpoint | undefined {
 	return parseEndpoint(vscode.workspace.getConfiguration('inkfill.local').get('endpoint'));
+}
+
+/** Ajuste inkfill.context.otherFiles. Cualquier otro valor cuenta como automático. */
+export function getOtherFiles(): OtherFilesSetting {
+	const setting: unknown = vscode.workspace.getConfiguration('inkfill.context').get('otherFiles');
+	return setting === 'on' || setting === 'off' ? setting : 'auto';
 }
 
 /** Vuelve a la dirección por defecto de Ollama, en este equipo. */

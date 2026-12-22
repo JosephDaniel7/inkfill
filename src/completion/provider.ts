@@ -14,6 +14,7 @@ import type { InkfillStatusBar } from '../ui/statusBar';
 import { AUTO_DELAY_MS, shouldSuggest, waitForPause } from './auto';
 import { SuggestionCache } from './cache';
 import { computeStop } from './stop';
+import type { OtherFiles } from './otherFiles';
 import { postprocess } from './postprocess';
 import {
 	clampPrefix, clampSetting, clampSuffix, lineWindow,
@@ -31,6 +32,8 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 	private readonly routeState: RouteStateFn;
 	/** Nombre del modelo local en uso. */
 	private readonly localModel: () => string;
+	/** Fragmentos de las otras pestañas, solo para Local. */
+	private readonly otherFiles: Pick<OtherFiles, 'describe'>;
 	private readonly status: InkfillStatusBar;
 	private readonly log: vscode.LogOutputChannel;
 	/** Sugerencias de Local ya generadas. Solo la usa el modo automático: Alt+\ siempre pide una nueva. */
@@ -42,12 +45,14 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		router: Router,
 		routeState: RouteStateFn,
 		localModel: () => string,
+		otherFiles: Pick<OtherFiles, 'describe'>,
 		status: InkfillStatusBar,
 		log: vscode.LogOutputChannel,
 	) {
 		this.router = router;
 		this.routeState = routeState;
 		this.localModel = localModel;
+		this.otherFiles = otherFiles;
 		this.status = status;
 		this.log = log;
 	}
@@ -64,6 +69,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 		// Todo lo del documento se lee antes del primer await, porque después podría haber cambiado.
 		const request = buildRequest(document, position);
 		const { prefix, suffix } = request;
+		request.otherFiles = this.otherFiles.describe(document, position.line, prefix, suffix);
 		const restOfLine = document.lineAt(position.line).text.slice(position.character);
 		const state = await this.routeState(document);
 		if (token.isCancellationRequested) {

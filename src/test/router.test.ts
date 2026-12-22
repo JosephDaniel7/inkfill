@@ -195,3 +195,21 @@ test('Local recibe la marca de que el código no puede salir del equipo en archi
 	await router.complete(REQUEST, READY, signal());
 	assert.deepEqual(seen.slice(4), [false, false]);
 });
+
+test('los fragmentos de otros archivos nunca llegan a la nube, pero sí a Local, también como respaldo', async () => {
+	const seen: string[] = [];
+	const spy = (kind: 'local' | 'cloud', respond: () => Promise<Completion>): Backend => ({
+		...fakeBackend(kind, respond),
+		complete: async (req) => {
+			seen.push(`${kind}: ${JSON.stringify(req).includes('secreto') ? 'con' : 'sin'} fragmentos`);
+			return respond();
+		},
+	});
+	const req = { ...REQUEST, otherFiles: '// secreto\n' };
+	const local = spy('local', ok('local-model'));
+	await new Router(local, clouds({ cloudflare: spy('cloud', ok('m')) as ReturnType<typeof fakeBackend> })).complete(req, READY, signal());
+	assert.deepEqual(seen.splice(0), ['cloud: sin fragmentos']);
+	const failing = spy('cloud', fail(new CloudError('unreachable', 'sin red'))) as ReturnType<typeof fakeBackend>;
+	await new Router(local, clouds({ cloudflare: failing })).complete(req, READY, signal());
+	assert.deepEqual(seen, ['cloud: sin fragmentos', 'local: con fragmentos']);
+});

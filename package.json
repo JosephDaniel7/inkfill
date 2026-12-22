@@ -127,6 +127,26 @@
           "minimum": 0,
           "maximum": 500,
           "description": "Lines after the cursor sent to the model."
+        },
+        "inkfill.context.otherFiles": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "enumItemLabels": [
+            "Automatic",
+            "On",
+            "Off"
+          ],
+          "enumDescriptions": [
+            "Only when Ollama runs on this computer and it has a supported graphics card.",
+            "Always. Without a graphics card, suggestions can be much slower.",
+            "Never."
+          ],
+          "default": "auto",
+          "description": "Also give the local model fragments of the other files open in the same project, so it knows what is defined there. They are never sent to the cloud, and sensitive files are never used."
         }
       }
     },
