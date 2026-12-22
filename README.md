@@ -2,25 +2,40 @@
 
 Extensión de VS Code para autocompletar código con IA (inteligencia artificial): local primero, con Ollama, y nube opcional.
 
-> **Estado:** en desarrollo. Funcionan el modo local y el modo nube, los dos con disparo manual. Todavía no está publicada en el Marketplace.
+> **Estado:** en desarrollo. Funcionan el modo local, con sugerencias automáticas, y el modo nube, solo con atajo. Todavía no está publicada en el Marketplace.
 
 ## Qué hace hoy
 
-- **Sugerencias locales:** pulsas `Alt+\` y aparece una sugerencia en gris; Tab la acepta. La genera un modelo que corre en tu propio equipo con [Ollama](https://ollama.com): tu código no sale de él.
-- **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad.
+- **Sugerencias locales automáticas:** al dejar de escribir aparece una sugerencia en gris; Tab la acepta. También puedes pedirla con `Alt+\`. La genera un modelo que corre en tu propio equipo con [Ollama](https://ollama.com): tu código no sale de él.
+- **Asistente:** comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte. No hace nada sin que lo confirmes.
+- **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento.
+- **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código solo se envía cuando pulsas `Alt+\`.
 - **Barra de estado:** indica el modo (local o nube), si el modelo está cargando, listo o con error, y cuánto tardó la última sugerencia. Un clic abre el menú.
 - **Precarga:** al abrir VS Code, el modelo se carga en memoria para que la primera sugerencia sea rápida.
 
-Más adelante llegará el disparo automático mientras escribes.
-
 ## Requisitos
 
-- [Ollama](https://ollama.com) en marcha en `http://localhost:11434`.
-- El modelo `qwen2.5-coder:1.5b-base-q8_0`:
+[Ollama](https://ollama.com) en marcha en `http://localhost:11434` y un modelo descargado. Si falta algo, Inkfill lo dice al arrancar y ofrece prepararlo:
 
-  ```bash
-  ollama pull qwen2.5-coder:1.5b-base-q8_0
-  ```
+- **Sin Ollama:** en Linux y WSL (Linux dentro de Windows) abre la terminal con el comando oficial de instalación ya escrito, y tú pulsas Enter. En Windows y macOS abre la página de descarga.
+- **Sin el modelo:** lo descarga Ollama, con el avance a la vista y la opción de cancelar.
+
+Puedes repetir la comprobación con "Set up Local" en el menú. Si prefieres hacerlo a mano, usa `ollama pull` con el modelo que te corresponda.
+
+## Modelos locales
+
+| Tu equipo | Rápido (por defecto) | Calidad |
+|---|---|---|
+| Menos de 8 GB de RAM, sin tarjeta NVIDIA | `qwen2.5-coder:0.5b-base` (531 MB) | — |
+| 8 GB de RAM o más, sin tarjeta NVIDIA | `qwen2.5-coder:1.5b-base` (986 MB) | — |
+| NVIDIA de 4 GB | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | — |
+| NVIDIA de 6 GB | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | `qwen2.5-coder:3b-base-q8_0` (3,3 GB) |
+| NVIDIA de 8 GB o más | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
+| Mac con Apple Silicon | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | Con 16 GB o más, `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
+
+- **Licencia del 3B:** la Qwen Research License solo permite usarlo para investigación o evaluación; el uso comercial necesita permiso de Alibaba Cloud. Inkfill lo avisa antes de usarlo. Los demás modelos de la tabla tienen licencia Apache 2.0, sin ese límite.
+- **Velocidad:** en una laptop con una RTX 3060 de 6 GB, la mitad de las sugerencias tardó menos de 0,4 s con el Rápido y menos de 0,8 s con el 3B. En una prueba corta escribiendo código, el 3B subió a 1,2 s. A eso se suma la espera de 0,25 s al dejar de escribir.
+- **Sin probar:** solo hemos usado Inkfill en ese equipo, con WSL. Las demás filas salen del tamaño de cada modelo.
 
 ## Modo nube (opcional)
 
@@ -51,7 +66,7 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 
 ### Privacidad
 
-- **Modo local:** tu código no sale de tu equipo.
+- **Modo local:** tu código no sale de tu equipo. Al descargar un modelo, Inkfill solo le pasa su nombre a Ollama, que lo baja de su registro en internet.
 - **Qué se envía en modo nube:** al pedir una sugerencia, el lenguaje del archivo y el código alrededor del cursor: por defecto, hasta 150 líneas antes y 50 después, y nunca más de 8.000 caracteres. Un archivo corto puede caber entero.
 - **Un aviso por proveedor:** aceptar uno no vale para los otros. Los de Cloudflare y OpenRouter se aceptan una vez para todos tus proyectos; el de Gemini, en cada proyecto.
 - **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
@@ -64,12 +79,14 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
 | `inkfill.mode` | `local` | De dónde salen las sugerencias: `local` o `cloud`. |
+| `inkfill.trigger` | `auto` | Cuándo sugiere en modo local: `auto`, al dejar de escribir, o `manual`, solo con `Alt+\`. En Markdown y texto plano es `manual`; puedes cambiarlo por lenguaje. |
+| `inkfill.local.quality` | `fast` | Modelo local: `fast` (Rápido) o `quality` (Calidad), si tu equipo lo tiene. |
 | `inkfill.cloud.provider` | `cloudflare` | Proveedor que recibe tu código en modo nube: `cloudflare`, `gemini` u `openrouter`. |
 | `inkfill.cloud.models` | Gemma 4 26B y 31B gratuitas | Solo para OpenRouter: modelos, en orden de preferencia. Un modelo de pago se cobraría a tu cuenta. |
 | `inkfill.context.linesBefore` | 150 | Líneas antes del cursor que se envían al modelo (de 10 a 1000). |
 | `inkfill.context.linesAfter` | 50 | Líneas después del cursor que se envían al modelo (de 0 a 500). |
 
-`inkfill.mode`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
+`inkfill.mode`, `inkfill.local.quality`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
 
 Si `Alt+\` no te resulta cómodo, cámbialo en los atajos de teclado (Ctrl+K Ctrl+S): busca "Trigger Inline Suggestion".
 
@@ -80,7 +97,7 @@ Necesitas Node.js y VS Code.
 1. Instala las dependencias de desarrollo con `npm install`.
 2. Abre la carpeta en VS Code e instala las extensiones recomendadas. F5 necesita `connor4312.esbuild-problem-matchers`.
 3. Pulsa F5: se abre una ventana de desarrollo con la extensión cargada.
-4. En esa ventana, abre un archivo `.ts`, escribe el inicio de una función y pulsa `Alt+\`.
+4. En esa ventana, abre un archivo `.ts`, escribe el inicio de una función y espera un momento, o pulsa `Alt+\`.
 
 Comandos útiles:
 
