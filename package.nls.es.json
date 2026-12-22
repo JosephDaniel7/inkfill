@@ -1,5 +1,7 @@
 {
+  "displayName": "Inkfill: autocompletado con IA local y en la nube",
   "description": "Autocompletado de código con IA: local primero, con Ollama, y nube solo si tú lo eliges.",
+  "capabilities.virtualWorkspaces": "Las sugerencias solo aparecen en archivos del disco, no en espacios de trabajo virtuales, como un repositorio abierto desde GitHub.",
   "command.selectProvider": "Elegir proveedor de nube",
   "command.setApiKey": "Guardar API key de la nube",
   "command.toggleLocalOnly": "Activar o desactivar \"solo local\" en este proyecto",

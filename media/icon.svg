@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-4 -2 136 136">
+  <!-- Original de icon.png: una gota que se llena de tinta, con el cursor de texto dentro. -->
+  <clipPath id="drop"><path d="M57 7Q64 0 71 7C88 24 116 48 116 76a52 52 0 0 1-104 0C12 48 40 24 57 7Z"/></clipPath>
+  <g clip-path="url(#drop)">
+    <path d="M0 0h128v46H0Z" fill="#5fdccf"/>
+    <path d="M0 40Q32 24 64 38T128 36V62H0Z" fill="#2fa4e4"/>
+    <path d="M0 44Q30 60 64 48T128 50V128H0Z" fill="#2338d8"/>
+  </g>
+  <path d="M46 62H82V71H69V103H82V112H46V103H59V71H46Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+</svg>

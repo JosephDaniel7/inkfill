@@ -81,7 +81,7 @@ test('todos los textos del manifiesto están en inglés y en español', () => {
 				// Los elementos de una lista cuentan con el nombre de la lista.
 				visit(child, Array.isArray(value) ? key : name);
 			}
-		} else if (typeof value === 'string' && /^(title|description|enumDescriptions|enumItemLabels)$/.test(key) && !names.has(value)) {
+		} else if (typeof value === 'string' && /^(title|displayName|description|enumDescriptions|enumItemLabels)$/.test(key) && !names.has(value)) {
 			assert.match(value, /^%[\w.-]+%$/, `texto sin traducir en package.json: ${value}`);
 			used.push(value.slice(1, -1));
 		}

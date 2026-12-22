@@ -1,14 +1,60 @@
 {
   "name": "inkfill",
-  "displayName": "Inkfill",
+  "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "publisher": "josephdaniel7",
+  "preview": true,
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#2338d8",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/JosephDaniel7/inkfill#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JosephDaniel7/inkfill.git"
+  },
+  "bugs": {
+    "url": "https://github.com/JosephDaniel7/inkfill/issues"
+  },
   "engines": {
     "vscode": "^1.146.0"
   },
   "categories": [
-    "Other"
+    "AI",
+    "Programming Languages"
   ],
+  "keywords": [
+    "ai",
+    "autocomplete",
+    "autocompletado",
+    "code completion",
+    "cloudflare",
+    "fim",
+    "gemini",
+    "inline suggestions",
+    "llm",
+    "local",
+    "offline",
+    "ollama",
+    "openrouter",
+    "privacy",
+    "qwen"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "%capabilities.virtualWorkspaces%"
+    }
+  },
   "activationEvents": [
     "onStartupFinished"
   ],

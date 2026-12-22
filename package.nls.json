@@ -1,5 +1,7 @@
 {
+  "displayName": "Inkfill: Local and Cloud AI Autocomplete",
   "description": "AI code completion: local first, with Ollama, and the cloud only if you choose it.",
+  "capabilities.virtualWorkspaces": "Suggestions only appear in files on disk, not in virtual workspaces such as a repository opened from GitHub.",
   "command.selectProvider": "Select Cloud Provider",
   "command.setApiKey": "Set Cloud API Key",
   "command.toggleLocalOnly": "Toggle Local Only for This Project",

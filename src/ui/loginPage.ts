@@ -13,7 +13,7 @@ const TURQUOISE = '#5fdccf';
 
 /** La gota, con el color de la tinta y el del cursor. Cada franja acaba bajo la siguiente, para que no asome por el borde. */
 function drop(ink: string, cursor: string): string {
-	return `<clipPath id="drop"><path d="${DROP}"/></clipPath><g clip-path="url(#drop)"><path d="M0 0h128v42H0Z" fill="${TURQUOISE}"/><path d="${BACK_WAVE}" fill="${SKY}"/><path d="${FRONT_WAVE}" fill="${ink}"/></g><path d="${CURSOR}" fill="${cursor}"/>`;
+	return `<clipPath id="drop"><path d="${DROP}"/></clipPath><g clip-path="url(#drop)"><path d="M0 0h128v46H0Z" fill="${TURQUOISE}"/><path d="${BACK_WAVE}" fill="${SKY}"/><path d="${FRONT_WAVE}" fill="${ink}"/></g><path d="${CURSOR}" fill="${cursor}"/>`;
 }
 
 const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">${drop(INK, '#fff')}</svg>`;
