@@ -1,132 +1,135 @@
 # Inkfill
 
-Extensión de VS Code para autocompletar código con IA (inteligencia artificial): local primero, con Ollama, y nube opcional.
+AI code completion for Visual Studio Code: local first, with [Ollama](https://ollama.com), and the cloud only if you choose it.
 
-> **Estado:** en desarrollo. Funcionan el modo local, con sugerencias automáticas, y el modo nube, solo con atajo. Todavía no está publicada en el Marketplace.
+[Leer en español](README.es.md)
 
-## Qué hace hoy
+> **Preview.** Inkfill is new and has only been used on one computer: a Windows laptop with WSL and an NVIDIA card. If something fails on yours, please [open an issue](https://github.com/JosephDaniel7/inkfill/issues).
 
-- **Sugerencias locales automáticas:** al dejar de escribir aparece una sugerencia en gris; Tab la acepta. También puedes pedirla con `Alt+\`. La genera un modelo que corre en tu propio equipo con [Ollama](https://ollama.com): tu código no sale de él.
-- **Asistente:** comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte. No hace nada sin que lo confirmes.
-- **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento, o elegir otro que ya tengas en Ollama.
-- **Contexto de otros archivos:** el modelo local también ve fragmentos de tus otras pestañas del mismo proyecto, para usar las funciones que ya tienes en vez de inventarlas.
-- **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código se envía cuando pulsas `Alt+\`. VS Code también puede volver a pedir una sugerencia si pasas el ratón por encima de la que ya se ve o la cambias con `Alt+]`.
-- **Barra de estado:** indica el modo (local o nube), si el modelo está cargando, listo o con error, y cuánto tardó la última sugerencia. Un clic abre el menú.
-- **Precarga:** al abrir VS Code, el modelo se carga en memoria para que la primera sugerencia sea rápida.
+## What it does
 
-## Requisitos
+- **Automatic local suggestions.** Stop typing and a suggestion appears in gray; Tab accepts it. You can also ask for one with `Alt+\`. It comes from a model that runs on your own computer, so your code does not leave it.
+- **Setup assistant.** It checks Ollama and the model, and offers to install or download what is missing. Nothing happens until you confirm it.
+- **A model for your computer.** Inkfill chooses it from your memory and graphics card. On some computers you can switch to Quality, a larger and slower model, or pick another one you already have in Ollama.
+- **Context from other files.** The local model also sees fragments of the other files open in the same project, so it can use the functions you already have.
+- **Optional Cloud mode.** Suggestions from a free provider you choose: Cloudflare, Google Gemini or OpenRouter. It is off until you turn it on and accept its privacy notice.
+- **Status bar.** It shows the mode, whether the model is loading, ready or failing, and how long the last suggestion took. Click it to open the menu.
 
-[Ollama](https://ollama.com) en marcha y un modelo descargado. Si falta algo, Inkfill lo dice al arrancar y ofrece prepararlo:
+The interface is in English and Spanish, following the language of VS Code.
 
-- **Sin Ollama:** en Linux y WSL (Linux dentro de Windows) abre la terminal con el comando oficial de instalación ya escrito, y tú pulsas Enter. En Windows y macOS abre la página de descarga.
-- **Sin el modelo:** lo descarga Ollama, con el avance a la vista y la opción de cancelar.
+## Get started
 
-Si tu Ollama usa otro puerto o corre en otro equipo, escribe su dirección en `inkfill.local.endpoint`.
+1. Install Inkfill. If Ollama or the model is missing, it tells you and offers to set it up:
+   - **Without Ollama:** on Linux and WSL it opens the terminal with the official install command already written, and you press Enter. On Windows and macOS it opens the download page.
+   - **Without the model:** Ollama downloads it. You see the progress and can cancel.
+2. Open a code file and start writing a function. When you stop, the suggestion appears.
 
-Puedes repetir la comprobación con "Set up Local" en el menú. Si prefieres hacerlo a mano, usa `ollama pull` con el modelo que te corresponda.
+You can run the check again with **Set up Local** in the menu. If your Ollama uses another port or runs on another computer, write its address in `inkfill.local.endpoint`.
 
-## Modelos locales
+If `Alt+\` is not comfortable on your keyboard, change it in Keyboard Shortcuts: search for "Trigger Inline Suggestion".
 
-| Tu equipo | Rápido (por defecto) | Calidad |
+## Local models
+
+| Your computer | Fast (default) | Quality |
 |---|---|---|
-| Menos de 8 GB de RAM, sin tarjeta NVIDIA | `qwen2.5-coder:0.5b-base` (531 MB) | — |
-| 8 GB de RAM o más, sin tarjeta NVIDIA | `qwen2.5-coder:1.5b-base` (986 MB) | — |
-| NVIDIA de 4 GB | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | — |
-| NVIDIA de 6 GB | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | `qwen2.5-coder:3b-base-q8_0` (3,3 GB) |
-| NVIDIA de 8 GB o más | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
-| Mac con Apple Silicon | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | Con 16 GB o más, `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
+| Less than 8 GB of RAM, no NVIDIA card | `qwen2.5-coder:0.5b-base` (531 MB) | — |
+| 8 GB of RAM or more, no NVIDIA card | `qwen2.5-coder:1.5b-base` (986 MB) | — |
+| NVIDIA with 4 GB | `qwen2.5-coder:1.5b-base-q8_0` (1.6 GB) | — |
+| NVIDIA with 6 GB | `qwen2.5-coder:1.5b-base-q8_0` (1.6 GB) | `qwen2.5-coder:3b-base-q8_0` (3.3 GB) |
+| NVIDIA with 8 GB or more | `qwen2.5-coder:1.5b-base-q8_0` (1.6 GB) | `qwen2.5-coder:7b-base-q4_K_M` (4.7 GB) |
+| Mac with Apple Silicon | `qwen2.5-coder:1.5b-base-q8_0` (1.6 GB) | With 16 GB or more, `qwen2.5-coder:7b-base-q4_K_M` (4.7 GB) |
 
-- **Otro modelo:** en el menú, "Local model" muestra también los que tengas en Ollama y sepan rellenar huecos (FIM, *Fill-In-the-Middle*). Si el que eliges no se puede usar, Inkfill avisa y sigue con el recomendado. Revisa su licencia: Inkfill solo avisa de la del Qwen2.5 de 3B.
-- **Licencia del 3B:** la Qwen Research License solo permite usarlo para investigación o evaluación; el uso comercial necesita permiso de Alibaba Cloud. Inkfill lo avisa antes de usarlo. Los demás modelos de la tabla tienen licencia Apache 2.0, sin ese límite.
-- **Velocidad:** en una laptop con una RTX 3060 de 6 GB, la mitad de las sugerencias tardó menos de 0,4 s con el Rápido y menos de 0,8 s con el 3B. En una prueba corta escribiendo código, el 3B subió a 1,2 s. A eso se suma la espera de 0,25 s al dejar de escribir.
-- **Con otras pestañas como contexto:** en 70 líneas de este proyecto que usan algo definido en otro archivo, el Rápido acertó 39, frente a 31 sin contexto. En líneas cualesquiera no hubo una diferencia clara. A cambio, la primera sugerencia al llegar a otra parte del código tardó unos 0,4 s más; al seguir escribiendo, lo mismo.
-- **Sin probar:** solo hemos usado Inkfill en ese equipo, con WSL. Las demás filas salen del tamaño de cada modelo.
+- **License of the 3B model:** the Qwen Research License only allows research or evaluation; commercial use needs permission from Alibaba Cloud. Inkfill tells you before using it. The other models in the table use Apache 2.0, without that limit.
+- **Other models:** **Local model** in the menu also lists the ones you have in Ollama that can fill in code at the cursor. If the one you choose cannot be used, Inkfill tells you and goes back to the recommended one. Check their licenses yourself: Inkfill only warns about the 3B one.
+- **Speed:** on a laptop with a 6 GB RTX 3060, half of the suggestions took less than 0.4 s with Fast and less than 0.8 s with the 3B model, plus the 0.25 s that Inkfill waits after you stop typing. In a short test writing code, the 3B model went up to 1.2 s.
+- **Context from other files:** in 70 lines of this project that use something defined in another file, Fast got 39 right, compared with 31 without that context. In other lines there was no clear difference. The first suggestion in a new place took about 0.4 s longer.
+- **Not tested:** only the 6 GB NVIDIA row has been tried. The others come from the size of each model.
 
-## Modo nube (opcional)
+## Cloud mode (optional)
 
-Viene apagado. Eliges un proveedor y usas tu propia key; solo ese proveedor recibe tu código.
+You choose one provider and use your own API key. Only that provider receives your code, and only when you ask for a suggestion: there are no automatic suggestions in this mode.
 
-| Proveedor | Qué hace con tu código | Cuota gratuita (diciembre de 2026) | Velocidad en nuestras pruebas |
+| Provider | What it does with your code | Free quota (December 2026) | Speed in our tests |
 |---|---|---|---|
-| **Cloudflare** (por defecto) | Según Cloudflare, no lo guarda ni entrena con él, salvo motivos legales o de seguridad | 10.000 "neuronas" al día (su unidad de consumo): calculamos entre 380 y 1.500 sugerencias, según el tamaño del archivo | De 1 a 3 segundos |
-| **Google Gemini** | Con la cuota gratuita, Google lo usa para mejorar sus productos, y pueden leerlo personas. **No lo uses con código confidencial** | Depende de tu proyecto: la ves en [AI Studio](https://aistudio.google.com/rate-limit) | De 1 a 4 segundos |
-| **OpenRouter** | Lo pasa al proveedor del modelo, que puede guardarlo | 50 solicitudes al día y 20 por minuto, sin créditos comprados | Los modelos gratuitos suelen estar saturados |
+| **Cloudflare** (default) | Cloudflare says it does not store it or train models with it, except for legal or safety reasons | 10,000 "neurons" a day (its unit of use): between 380 and 1,500 suggestions by our estimate, depending on the size of the file | 1 to 3 seconds |
+| **Google Gemini** | With the free quota, Google uses it to improve its products, and people may read it. **Do not use it with confidential code** | Depends on your project: see it in [AI Studio](https://aistudio.google.com/rate-limit) | 1 to 4 seconds |
+| **OpenRouter** | Passes it to the model provider, which may store it | 50 requests a day and 20 a minute, without buying credits | Free models are often busy |
 
-### Cómo activarlo
+### Turn it on
 
-1. Consigue la key de tu proveedor:
-   - **Cloudflare:** en [Workers AI](https://dash.cloudflare.com/?to=/:account/ai/workers-ai), elige "Use REST API" y luego "Create a Workers AI API Token". Copia el token y el ID de cuenta (Account ID): necesitas los dos.
-   - **Google Gemini:** créala en [AI Studio](https://aistudio.google.com/api-keys).
-   - **OpenRouter:** no hace falta copiar nada. En el paso 3, elige "Sign in with your browser" y aprueba el acceso: OpenRouter crea una key para Inkfill y propone un límite de gasto de USD 1, que puedes cambiar. Si prefieres pegarla, créala en [su página de keys](https://openrouter.ai/settings/keys).
-2. Haz clic en Inkfill en la barra de estado. Si no vas a usar Cloudflare, elige tu proveedor en "Cloud provider".
-3. Elige "Switch to Cloud", lee y acepta el aviso de privacidad, y pega la key o inicia sesión. La key se guarda en el almacenamiento seguro de VS Code.
+1. Get the API key of your provider:
+   - **Cloudflare:** in [Workers AI](https://dash.cloudflare.com/?to=/:account/ai/workers-ai), choose "Use REST API" and then "Create a Workers AI API Token". You need the token and the account ID.
+   - **Google Gemini:** create it in [AI Studio](https://aistudio.google.com/api-keys).
+   - **OpenRouter:** nothing to copy. In step 3 choose **Sign in with your browser** and approve the access: OpenRouter creates a key for Inkfill and suggests a spending limit of USD 1, which you can change. You can also paste a key from [its keys page](https://openrouter.ai/settings/keys).
+2. Click Inkfill in the status bar. If you are not using Cloudflare, choose yours in **Cloud provider**.
+3. Choose **Switch to Cloud**, read and accept the privacy notice, and paste the key or sign in. VS Code stores the key encrypted.
 
-Para volver, elige "Switch to Local" en el mismo menú.
+To go back, choose **Switch to Local** in the same menu.
 
-### Si la nube falla
+### If the cloud fails
 
-Si el proveedor falla o tarda más de 5 segundos, responde el modelo local y la barra muestra un aviso. Inkfill nunca prueba con otro proveedor, y si falla el modelo local, tu código no va a la nube.
+If the provider fails or takes more than 5 seconds, the local model answers and the status bar shows a warning. Inkfill never tries another provider, and if the local model fails, your code does not go to the cloud.
 
-Si no responde dos veces seguidas, Inkfill deja de intentarlo durante un minuto para no hacerte esperar. Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora que indique. En Cloudflare, la pausa es de 15 segundos si está saturado, o hasta la medianoche UTC (hora universal) si agotaste la cuota del día.
+After two requests in a row without an answer, Inkfill stops trying for one minute. When a limit is reached, that provider is paused for one minute or until the time it gives. Cloudflare is paused for 15 seconds if it is busy, or until midnight UTC if the daily quota is used up.
 
-### Cuota
+### Quota
 
-En modo nube, el menú y el texto de la barra al pasar el cursor muestran cómo va la cuota gratuita de hoy:
+In Cloud mode, the menu and the status bar tooltip show today's free quota:
 
-- **OpenRouter:** las solicitudes que te quedan, según OpenRouter. Inkfill lo pregunta después de cada sugerencia y al abrir el menú, y solo envía tu key.
-- **Cloudflare:** un porcentaje aproximado, calculado con los tokens de cada respuesta. No cuenta lo que gastes desde otro equipo ni las peticiones canceladas.
-- **Google Gemini:** cuántas peticiones has hecho hoy desde este equipo. Google no publica el límite: lo ves en [AI Studio](https://aistudio.google.com/rate-limit).
+- **OpenRouter:** the requests you have left, as reported by OpenRouter. Inkfill asks after each suggestion and when you open the menu, and only sends your key.
+- **Cloudflare:** an estimate from the tokens of each response. It does not count other computers or cancelled requests.
+- **Google Gemini:** the requests made today from this computer. Google does not publish the limit.
 
-### Privacidad
+## Privacy
 
-- **Modo local:** tu código no sale de tu equipo. Al descargar un modelo, Inkfill solo le pasa su nombre a Ollama, que lo baja de su registro en internet.
-- **Fragmentos de otras pestañas:** solo se usan en local, nunca van a la nube, y no se toman de archivos sensibles ni de otros proyectos. Son 3.000 caracteres como máximo.
-- **Ollama en otro equipo:** si cambias `inkfill.local.endpoint` a la dirección de otro equipo, el código alrededor del cursor sale del tuyo, también con las sugerencias automáticas. Inkfill lo explica y no envía nada hasta que aceptes esa dirección. Con `http://` el código viaja sin cifrar: úsalo solo en una red de confianza. Los fragmentos de otras pestañas solo se envían ahí si pones `inkfill.context.otherFiles` en `on`.
-- **Qué se envía en modo nube:** al pedir una sugerencia, el lenguaje del archivo y el código alrededor del cursor: por defecto, hasta 150 líneas antes y 50 después, y nunca más de 8.000 caracteres. Un archivo corto puede caber entero.
-- **Un aviso por proveedor:** aceptar uno no vale para los otros. Los de Cloudflare y OpenRouter se aceptan una vez para todos tus proyectos; el de Gemini, en cada proyecto.
-- **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
-- **OpenRouter:** con los modelos por defecto, el código llega a Google AI Studio que, según OpenRouter, guarda los datos 55 días y no entrena con ellos. Google recibe también un identificador de tu cuenta de OpenRouter convertido en un código (*hash*). Si cambias los modelos, revisa las condiciones de su proveedor.
-- **Inicio de sesión con OpenRouter:** el navegador vuelve a una dirección temporal que solo escucha en tu equipo y se cierra al terminar, o a los 5 minutos. A OpenRouter solo le llegan códigos temporales, esa dirección y el nombre "Inkfill", nunca tu código.
-- **Archivos que nunca se envían:** se reconocen por el nombre, así que una clave escrita en otro archivo sí se enviaría.
-  - Variables de entorno: `.env` y sus variantes, como `.env.local`, `prod.env` o `.envrc`.
-  - Claves y certificados: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks` y otros parecidos, y claves SSH como `id_rsa` o `id_ed25519`.
-  - Contraseñas y tokens: `credentials` y `secrets` (también dentro de nombres como `app.secrets.yml`), `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `kubeconfig`, `service-account.json`, `*.tfvars` y `*.tfstate`, entre otros.
-- **Solo local:** la opción "This project: Local only" del menú impide que el código de ese proyecto vaya a la nube o a un Ollama en otro equipo.
+Inkfill has no telemetry and no servers of its own. It only connects to Ollama and, if you turn on Cloud mode, to the provider you choose.
 
-## Ajustes
+- **Local mode:** your code stays on your computer. To download a model, Inkfill only gives its name to Ollama, which gets it from its registry on the internet.
+- **What Cloud mode sends:** the language of the file and the code around the cursor: by default up to 150 lines before and 50 after, and never more than 8,000 characters. A short file may fit whole.
+- **When it sends it:** when you press `Alt+\`. VS Code may also ask again if you move the mouse over a visible suggestion or switch to another one with `Alt+]`.
+- **One notice for each provider.** Accepting one does not cover the others. The Cloudflare and OpenRouter notices apply to all your projects; the Gemini one, to each project.
+- **Google Gemini:** Google only allows people aged 18 or over to use it. In the European Economic Area, Switzerland and the United Kingdom, it also requires a project with billing enabled.
+- **OpenRouter:** with the default models, the code reaches Google AI Studio which, according to OpenRouter, keeps the data for 55 days and does not train with it. Google also receives an identifier of your OpenRouter account as a hash. If you change the models, check the terms of their provider.
+- **Signing in to OpenRouter:** the browser returns to a temporary address that only listens on your computer and closes when it finishes, or after 5 minutes. OpenRouter receives temporary codes, that address and the name "Inkfill", never your code.
+- **Fragments of other files:** only for the local model, never for the cloud. They are not taken from sensitive files or other projects, and add up to 3,000 characters at most.
+- **Ollama on another computer:** if `inkfill.local.endpoint` points to another computer, the code around the cursor leaves yours, also with automatic suggestions. Inkfill explains it and sends nothing until you accept that address. With `http://` the code travels unencrypted, so use it only on a network you trust. Fragments of other files are only sent there if `inkfill.context.otherFiles` is `on`.
+- **Local only:** **This project: Local only** in the menu keeps the code of a project from going to the cloud or to Ollama on another computer.
+- **Files that are never sent.** They are recognized by name, so a password written in another file would be sent.
+  - Environment variables: `.env` and variants such as `.env.local`, `prod.env` or `.envrc`.
+  - Keys and certificates: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks` and similar, and SSH keys such as `id_rsa` or `id_ed25519`.
+  - Passwords and tokens: `credentials` and `secrets` (also inside names such as `app.secrets.yml`), `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `kubeconfig`, `service-account.json`, `*.tfvars` and `*.tfstate`, among others.
 
-| Ajuste | Por defecto | Qué hace |
+## Settings
+
+| Setting | Default | What it does |
 |---|---|---|
-| `inkfill.mode` | `local` | De dónde salen las sugerencias: `local` o `cloud`. |
-| `inkfill.enabled` | `true` | Activa o desactiva Inkfill. Desactivado, no hay sugerencias ni con `Alt+\`, y el modelo local sale de la memoria. Puedes desactivarlo solo en algunos lenguajes. |
-| `inkfill.trigger` | `auto` | Cuándo sugiere en modo local: `auto`, al dejar de escribir, o `manual`, solo con `Alt+\`. En Markdown y texto plano es `manual`; puedes cambiarlo por lenguaje. |
-| `inkfill.local.quality` | `fast` | Modelo local: `fast` (Rápido) o `quality` (Calidad), si tu equipo lo tiene. |
-| `inkfill.local.model` | vacío | Nombre de un modelo de Ollama para usarlo en lugar de los recomendados. Vacío: lo elige Inkfill. |
-| `inkfill.local.endpoint` | `http://localhost:11434` | Dirección de Ollama, si usa otro puerto o corre en otro equipo. |
-| `inkfill.cloud.provider` | `cloudflare` | Proveedor que recibe tu código en modo nube: `cloudflare`, `gemini` u `openrouter`. |
-| `inkfill.cloud.models` | Gemma 4 26B y 31B gratuitas | Solo para OpenRouter: modelos, en orden de preferencia. Un modelo de pago se cobraría a tu cuenta. |
-| `inkfill.context.linesBefore` | 150 | Líneas antes del cursor que se envían al modelo (de 10 a 1000). |
-| `inkfill.context.linesAfter` | 50 | Líneas después del cursor que se envían al modelo (de 0 a 500). |
-| `inkfill.context.otherFiles` | `auto` | Fragmentos de otras pestañas para el modelo local: `auto` (solo con una tarjeta gráfica compatible y Ollama en este equipo), `on` u `off`. |
+| `inkfill.mode` | `local` | Where suggestions come from: `local` or `cloud`. |
+| `inkfill.enabled` | `true` | Turns Inkfill on or off. When off, there are no suggestions, not even with `Alt+\`, and the local model leaves memory. You can turn it off only for some languages. |
+| `inkfill.trigger` | `auto` | When it suggests in Local mode: `auto`, when you stop typing, or `manual`, only with `Alt+\`. It is `manual` in Markdown and plain text; you can change it for each language. |
+| `inkfill.local.quality` | `fast` | Local model: `fast` or `quality`, if your computer has it. |
+| `inkfill.local.model` | empty | Name of an Ollama model to use instead of the recommended ones. |
+| `inkfill.local.endpoint` | `http://localhost:11434` | Address of Ollama, if it uses another port or runs on another computer. |
+| `inkfill.cloud.provider` | `cloudflare` | Provider that receives your code in Cloud mode: `cloudflare`, `gemini` or `openrouter`. |
+| `inkfill.cloud.models` | Free Gemma 4 26B and 31B | Only for OpenRouter: models in order of preference. A paid model would be charged to your account. |
+| `inkfill.context.linesBefore` | 150 | Lines before the cursor sent to the model (10 to 1000). |
+| `inkfill.context.linesAfter` | 50 | Lines after the cursor sent to the model (0 to 500). |
+| `inkfill.context.otherFiles` | `auto` | Fragments of other open files for the local model: `auto` (only with a supported graphics card and Ollama on this computer), `on` or `off`. |
 
-Un proyecto solo puede cambiar `inkfill.enabled` e `inkfill.trigger`. Los demás solo valen en tus propios ajustes: así, un proyecto no puede activar la nube, cambiar quién recibe tu código ni ampliar lo que se envía.
+A project can only change `inkfill.enabled` and `inkfill.trigger`. The rest only count in your own settings, so a project cannot turn on the cloud, change who receives your code or increase what is sent.
 
-Si `Alt+\` no te resulta cómodo, cámbialo en los atajos de teclado (Ctrl+K Ctrl+S): busca "Trigger Inline Suggestion".
+## Development
 
-## Desarrollo
+You need Node.js and VS Code.
 
-Necesitas Node.js y VS Code.
+1. Install the development dependencies with `npm install`.
+2. Open the folder in VS Code and install the recommended extensions. F5 needs `connor4312.esbuild-problem-matchers`.
+3. Press F5 to open a development window with the extension loaded.
 
-1. Instala las dependencias de desarrollo con `npm install`.
-2. Abre la carpeta en VS Code e instala las extensiones recomendadas. F5 necesita `connor4312.esbuild-problem-matchers`.
-3. Pulsa F5: se abre una ventana de desarrollo con la extensión cargada.
-4. En esa ventana, abre un archivo `.ts`, escribe el inicio de una función y espera un momento, o pulsa `Alt+\`.
+- `npm test` compiles and runs the unit tests.
+- `npm run compile` checks types and style, and bundles the extension into `dist/extension.js`.
 
-Comandos útiles:
+The code comments are in Spanish.
 
-- `npm test`: compila y ejecuta las pruebas unitarias.
-- `npm run compile`: revisa tipos y estilo, y empaqueta la extensión en `dist/extension.js`.
+## License
 
-## Licencia
-
-Por definir.
+[MIT](LICENSE). The models have their own licenses.
