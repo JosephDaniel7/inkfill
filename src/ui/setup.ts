@@ -6,10 +6,10 @@ import * as vscode from 'vscode';
 import { OllamaError } from '../backends/ollama';
 import type { OllamaBackend } from '../backends/ollama';
 import type { LocalModel } from '../setup/hardware';
-import type { LocalModelManager } from '../setup/localModel';
+import type { CustomProblem, LocalModelManager } from '../setup/localModel';
 import { describeProgress, installStep, isOllamaInstalled, startCommand } from '../setup/ollamaInstall';
 import { describeForLog } from './log';
-import { getQuality, isEnabled, setEnabled, setQuality } from './menu';
+import { getQuality, isEnabled, selectModel, setEnabled, setLocalModel, setQuality, useRecommended } from './menu';
 
 /** Clave en globalState: el usuario no quiere ver el aviso al arrancar. */
 const DISMISSED_KEY = 'setup.dismissed';
@@ -82,6 +82,34 @@ export class SetupAssistant {
 		), actions);
 	}
 
+	/** El modelo elegido a mano no se puede usar: dice por qué y propone otro. Mientras tanto se usa el recomendado. */
+	async offerCustom(model: LocalModel, problem: CustomProblem): Promise<void> {
+		const { localModel, log } = this.options;
+		const actions: Action[] = [
+			{ title: vscode.l10n.t('Choose Another'), run: () => selectModel(localModel, this, log) },
+			{ title: vscode.l10n.t('Use Recommended'), run: () => setLocalModel('') },
+		];
+		switch (problem) {
+			case 'missing':
+				await ask(vscode.l10n.t(
+					'Inkfill: Ollama does not have the model {0}, so the recommended one is used. To download it: ollama pull {0}',
+					model.name,
+				), actions);
+				break;
+			case 'cannot-fill':
+				await ask(vscode.l10n.t(
+					'Inkfill: the model {0} cannot fill in code at the cursor, so the recommended one is used.', model.name,
+				), actions);
+				break;
+			case 'license':
+				await ask(vscode.l10n.t(
+					'Inkfill: the model {0} has a license you need to review first. Until then, the recommended one is used.',
+					model.name,
+				), [this.reviewAction(model), ...actions]);
+				break;
+		}
+	}
+
 	/** El modelo no tiene límites de uso o el usuario ya aceptó su licencia. */
 	hasLicense({ restrictedLicense, name }: LocalModel): boolean {
 		return restrictedLicense === undefined || this.options.globalState.get<boolean>(LICENSE_KEY + name, false);
@@ -90,16 +118,20 @@ export class SetupAssistant {
 	/** El ajuste pide un modelo cuya licencia no se ha aceptado: propone leerla o seguir con el rápido. */
 	async offerLicense(model: LocalModel): Promise<void> {
 		await ask(vscode.l10n.t('Inkfill: the Quality model ({0}) has a license you need to review first.', model.label), [
-			{
-				title: vscode.l10n.t('Review'),
-				run: async () => {
-					if (await this.acceptLicense(model)) {
-						await this.options.localModel.refresh();
-					}
-				},
-			},
+			this.reviewAction(model),
 			{ title: vscode.l10n.t('Keep Fast'), run: () => setQuality('fast') },
 		]);
+	}
+
+	private reviewAction(model: LocalModel): Action {
+		return {
+			title: vscode.l10n.t('Review'),
+			run: async () => {
+				if (await this.acceptLicense(model)) {
+					await this.options.localModel.refresh();
+				}
+			},
+		};
 	}
 
 	/**
@@ -113,7 +145,7 @@ export class SetupAssistant {
 			return true;
 		}
 		const accept: vscode.MessageItem = { title: vscode.l10n.t('I understand, use it') };
-		const keep: vscode.MessageItem = { title: vscode.l10n.t('Keep Fast'), isCloseAffordance: true };
+		const keep: vscode.MessageItem = { title: vscode.l10n.t("Don't Use It"), isCloseAffordance: true };
 		const choice = await vscode.window.showWarningMessage(
 			vscode.l10n.t('The {0} model is only for research or evaluation', label),
 			{
@@ -123,7 +155,7 @@ export class SetupAssistant {
 						'Its license ({0}) does not cover other uses. Commercial use needs a separate license from Alibaba Cloud.',
 						license.name,
 					),
-					vscode.l10n.t('The Fast model does not have this limit (Apache 2.0).'),
+					vscode.l10n.t('The recommended Fast model does not have this limit (Apache 2.0).'),
 					vscode.l10n.t('Read the license at {0}', license.url),
 				].join('\n\n'),
 			},
@@ -145,6 +177,15 @@ export class SetupAssistant {
 			await this.offerOllama(startup);
 			return;
 		}
+		const custom = await localModel.checkCustom();
+		if (custom !== undefined && custom.problem === undefined) {
+			// Con un modelo elegido a mano que sirve, no hace falta descargar los recomendados.
+			if (!startup) {
+				await localModel.refresh(true);
+				this.reportReady();
+			}
+			return;
+		}
 		const { fast, quality } = localModel.recommendation;
 		const wantsQuality = quality !== undefined && getQuality() === 'quality';
 		const qualityMissing = wantsQuality && await localModel.isMissing(quality);
@@ -160,11 +201,17 @@ export class SetupAssistant {
 		if (startup) {
 			return;
 		}
-		// Carga el modelo antes de decir que está listo, por si Ollama se reinició. Si falta el de Calidad o su licencia, el aviso sale de aquí.
+		// Carga el modelo antes de decir que está listo, por si Ollama se reinició. Si el elegido no se puede
+		// usar (falta descargarlo o aceptar su licencia), el aviso sale de aquí.
 		await localModel.refresh(true);
-		if (qualityMissing || (wantsQuality && !this.hasLicense(quality))) {
+		if (custom !== undefined || qualityMissing || (wantsQuality && !this.hasLicense(quality))) {
 			return;
 		}
+		this.reportReady();
+	}
+
+	private reportReady(): void {
+		const { localModel } = this.options;
 		const { name } = localModel.active;
 		vscode.window.showInformationMessage(localModel.isReady
 			? vscode.l10n.t('Inkfill: Local is ready. Ollama is running and has the model {0}.', name)
@@ -277,7 +324,7 @@ export class SetupAssistant {
 		}
 		log.info(`Downloaded ${model.name}`);
 		if (model.name === localModel.recommendation.quality?.name) {
-			await setQuality('quality');
+			await useRecommended('quality');
 		}
 		await localModel.refresh();
 	}

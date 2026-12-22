@@ -55,6 +55,20 @@ interface ModelEntry {
 	/** Bytes que ocupa en memoria y cuántos de ellos están en la gráfica; solo en /api/ps. */
 	size?: unknown;
 	size_vram?: unknown;
+	/** Solo en /api/tags; `capabilities` falta en las versiones antiguas de Ollama. */
+	details?: { parameter_size?: unknown } | null;
+	capabilities?: unknown;
+}
+
+/** Un modelo descargado. */
+export interface InstalledModel {
+	name: string;
+	/** Tamaño en parámetros, por ejemplo "1.5B"; undefined si Ollama no lo dice. */
+	parameters: string | undefined;
+	/** Lo que ocupa en el disco. */
+	bytes: number;
+	/** Sabe rellenar huecos: tiene en cuenta el código de después del cursor. */
+	canFill: boolean;
 }
 
 export class OllamaBackend implements Backend {
@@ -120,6 +134,25 @@ export class OllamaBackend implements Backend {
 			completion.truncated = true;
 		}
 		return completion;
+	}
+
+	/** GET /api/tags: los modelos descargados y si sirven para completar código. No envía datos. */
+	async listModels(signal: AbortSignal): Promise<InstalledModel[]> {
+		const entries = await this.modelList('/api/tags', signal);
+		const models = entries.map(async (entry): Promise<InstalledModel[]> => {
+			const { name, size, details } = entry;
+			if (typeof name !== 'string') {
+				return [];
+			}
+			const parameters = details?.parameter_size;
+			return [{
+				name,
+				parameters: typeof parameters === 'string' && parameters !== '' ? parameters : undefined,
+				bytes: typeof size === 'number' ? size : 0,
+				canFill: canFill(entry.capabilities ?? await this.capabilities(name, signal)),
+			}];
+		});
+		return (await Promise.all(models)).flat();
 	}
 
 	/** GET /api/tags: dice si un modelo está descargado. No envía datos. */
@@ -192,15 +225,24 @@ export class OllamaBackend implements Backend {
 		return done;
 	}
 
-	/** Busca un modelo en una lista de Ollama. Los nombres no distinguen mayúsculas. */
+	/** POST /api/show: lo que sabe hacer un modelo, para las versiones que no lo dicen en la lista. Solo envía su nombre. */
+	private async capabilities(model: string, signal: AbortSignal): Promise<unknown> {
+		const data = await readJson(await this.request('/api/show', { model }, signal), signal);
+		return (data as { capabilities?: unknown } | null)?.capabilities;
+	}
+
+	/** Busca un modelo en una lista de Ollama. */
 	private async findModel(path: string, model: string, signal: AbortSignal): Promise<ModelEntry | undefined> {
+		return (await this.modelList(path, signal))
+			.find((entry) => typeof entry.name === 'string' && sameModel(entry.name, model));
+	}
+
+	private async modelList(path: string, signal: AbortSignal): Promise<ModelEntry[]> {
 		const data = (await readJson(await this.request(path, undefined, signal), signal)) as { models?: unknown } | null;
 		if (!Array.isArray(data?.models)) {
 			throw new OllamaError('bad-response', `Ollama returned no model list (${path})`);
 		}
-		const wanted = model.toLowerCase();
-		return (data.models as (ModelEntry | null)[])
-			.find((entry) => typeof entry?.name === 'string' && entry.name.toLowerCase() === wanted) ?? undefined;
+		return (data.models as (ModelEntry | null)[]).filter((entry) => entry !== null);
 	}
 
 	/** POST /api/generate con la respuesta en un solo JSON. */
@@ -237,6 +279,17 @@ export class OllamaBackend implements Backend {
 	private fetch(path: string, init: RequestInit): Promise<Response> {
 		return (this.options.fetchFn ?? fetch)(`${OLLAMA_ENDPOINT}${path}`, init);
 	}
+}
+
+/** Dos nombres del mismo modelo: no distinguen mayúsculas y, sin etiqueta, Ollama entiende ":latest". */
+export function sameModel(a: string, b: string): boolean {
+	const full = (name: string): string => (/:[^/]*$/.test(name) ? name : `${name}:latest`).toLowerCase();
+	return full(a) === full(b);
+}
+
+/** "insert" es como llama Ollama a rellenar el hueco entre dos textos. */
+function canFill(capabilities: unknown): boolean {
+	return Array.isArray(capabilities) && capabilities.includes('insert');
 }
 
 /** Lee el JSON de una respuesta. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OLLAMA_MODEL } from '../backends/ollama';
 import {
-	detectHardware, MODEL_CPU, MODEL_GPU, MODEL_LARGE, MODEL_MEDIUM, MODEL_SMALL, parseNvidiaSmi, recommendModels,
+	customModel, detectHardware, MODEL_CPU, MODEL_GPU, MODEL_LARGE, MODEL_MEDIUM, MODEL_SMALL, parseNvidiaSmi, recommendModels,
 } from '../setup/hardware';
 import type { Hardware, SystemInfo } from '../setup/hardware';
 
@@ -85,6 +85,25 @@ test('todo modelo de 3B lleva el aviso de licencia y ningún modelo rápido lo n
 	}
 	for (const vramMiB of [undefined, 4096, 6144, 8192]) {
 		assert.equal(recommendModels(pc(16 * 1024, vramMiB)).fast.restrictedLicense, undefined);
+	}
+});
+
+test('un modelo elegido a mano se reconoce si es de los recomendados', () => {
+	assert.equal(customModel('qwen2.5-coder:7b-base-q4_K_M'), MODEL_LARGE);
+	assert.equal(customModel(MODEL_MEDIUM.name, '3.1B'), MODEL_MEDIUM);
+});
+
+test('un modelo elegido a mano muestra su tamaño o, si no se sabe, su nombre', () => {
+	assert.equal(customModel('starcoder2:3b', '3B').label, '3B');
+	assert.equal(customModel('hf.co/alguien/modelo:Q4').label, 'modelo:Q4');
+});
+
+test('cualquier Qwen2.5 de 3B lleva el aviso de licencia', () => {
+	for (const name of ['qwen2.5-coder:3b', 'qwen2.5-coder:3b-instruct-q8_0', 'qwen2.5:3b', 'alguien/qwen2.5-coder:3b-base']) {
+		assert.notEqual(customModel(name).restrictedLicense, undefined, name);
+	}
+	for (const name of ['qwen2.5-coder:1.5b', 'qwen2.5-coder:32b', 'qwen3-coder:30b', 'starcoder2:3b']) {
+		assert.equal(customModel(name).restrictedLicense, undefined, name);
 	}
 });
 

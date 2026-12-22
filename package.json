@@ -69,6 +69,12 @@
           "scope": "application",
           "description": "Local model used by Ollama. Inkfill picks each one from the memory of your computer and its graphics card."
         },
+        "inkfill.local.model": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Name of the Ollama model to use instead of the recommended ones, for example starcoder2:3b. It must be downloaded and able to fill in code. Leave it empty to let Inkfill choose. You can pick one from the Inkfill menu."
+        },
         "inkfill.cloud.provider": {
           "type": "string",
           "enum": [
@@ -170,8 +176,8 @@
         "category": "Inkfill"
       },
       {
-        "command": "inkfill.toggleQuality",
-        "title": "Switch Local Model Between Fast and Quality",
+        "command": "inkfill.selectModel",
+        "title": "Select Local Model",
         "category": "Inkfill"
       },
       {

@@ -73,6 +73,6 @@ export function describeProgress({ completed, total }: PullProgress): { percent:
 }
 
 /** Bytes en MB o GB decimales, como los muestra Ollama. */
-function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number): string {
 	return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
 }

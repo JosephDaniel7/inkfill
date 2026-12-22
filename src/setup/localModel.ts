@@ -1,8 +1,9 @@
-// Modelo local en uso: lo elige según el equipo y el ajuste Rápido/Calidad, lo carga y, al cambiar,
-// libera el anterior. Solo habla con Ollama, a través de su backend. No importa vscode.
+// Modelo local en uso: el que el usuario eligió a mano o, si no, el que toca según el equipo y el ajuste
+// Rápido/Calidad. Lo carga y, al cambiar, libera el anterior. Solo habla con Ollama, a través de su backend. No importa vscode.
 
-import type { OllamaBackend } from '../backends/ollama';
-import { MODEL_GPU, recommendModels } from './hardware';
+import { sameModel } from '../backends/ollama';
+import type { InstalledModel, OllamaBackend } from '../backends/ollama';
+import { customModel, MODEL_GPU, recommendModels } from './hardware';
 import type { Hardware, LocalModel, Recommendation } from './hardware';
 
 /** Ajuste inkfill.local.quality. */
@@ -17,15 +18,22 @@ export type LocalModelEvent =
 	/** El ajuste pide Calidad, pero ese modelo no está descargado: se usa el rápido. */
 	| { kind: 'missing'; model: LocalModel }
 	/** El ajuste pide Calidad, pero falta aceptar la licencia de ese modelo: se usa el rápido. */
-	| { kind: 'license'; model: LocalModel };
+	| { kind: 'license'; model: LocalModel }
+	/** El modelo elegido a mano no se puede usar: se usa el recomendado. */
+	| { kind: 'custom-problem'; model: LocalModel; problem: CustomProblem };
+
+/** Por qué no se puede usar un modelo elegido a mano: no está descargado, no rellena huecos o falta aceptar su licencia. */
+export type CustomProblem = 'missing' | 'cannot-fill' | 'license';
 
 export interface LocalModelOptions {
-	ollama: Pick<OllamaBackend, 'hasModel' | 'preload' | 'unload' | 'fitsInGpu'>;
+	ollama: Pick<OllamaBackend, 'hasModel' | 'listModels' | 'preload' | 'unload' | 'fitsInGpu'>;
 	detect: () => Promise<Hardware>;
 	/** Inkfill está activado. Si no, no se carga ningún modelo. */
 	enabled: () => boolean;
-	/** Lee el ajuste en cada cambio. */
+	/** Los ajustes se leen en cada cambio. */
 	quality: () => Quality;
+	/** Nombre del modelo elegido a mano; vacío si lo elige Inkfill. */
+	custom: () => string;
 	/** El usuario aceptó la licencia del modelo, o no hace falta. */
 	licenseAccepted: (model: LocalModel) => boolean;
 	onEvent: (event: LocalModelEvent) => void;
@@ -104,6 +112,16 @@ export class LocalModelManager {
 		return this.queue;
 	}
 
+	/** Los modelos descargados; undefined si Ollama no responde. */
+	async installed(): Promise<InstalledModel[] | undefined> {
+		try {
+			const signal = AbortSignal.any([this.options.lifetime, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)]);
+			return await this.options.ollama.listModels(signal);
+		} catch {
+			return undefined;
+		}
+	}
+
 	/** Dice si falta descargar un modelo. Si Ollama no responde, no se sabe: devuelve false. */
 	async isMissing(model: LocalModel): Promise<boolean> {
 		try {
@@ -114,8 +132,36 @@ export class LocalModelManager {
 		}
 	}
 
-	/** El modelo que corresponde al ajuste y al equipo. */
+	/**
+	 * El modelo elegido a mano y, si no se puede usar, por qué; undefined si no hay ninguno elegido. Si Ollama no
+	 * responde no se puede comprobar: se da por bueno, y el fallo saldrá al cargarlo.
+	 */
+	async checkCustom(): Promise<{ model: LocalModel; problem?: CustomProblem } | undefined> {
+		const name = this.options.custom();
+		if (name === '') {
+			return undefined;
+		}
+		const installed = await this.installed();
+		const found = installed?.find((entry) => sameModel(entry.name, name));
+		const model = customModel(found?.name ?? name, found?.parameters);
+		if (installed !== undefined && found === undefined) {
+			return { model, problem: 'missing' };
+		}
+		if (found?.canFill === false) {
+			return { model, problem: 'cannot-fill' };
+		}
+		return this.options.licenseAccepted(model) ? { model } : { model, problem: 'license' };
+	}
+
+	/** El modelo que corresponde a los ajustes y al equipo. */
 	private async choose(): Promise<LocalModel> {
+		const custom = await this.checkCustom();
+		if (custom !== undefined) {
+			if (custom.problem === undefined) {
+				return custom.model;
+			}
+			this.options.onEvent({ kind: 'custom-problem', model: custom.model, problem: custom.problem });
+		}
 		const { fast, quality } = this.models;
 		if (quality === undefined || this.options.quality() !== 'quality') {
 			return fast;

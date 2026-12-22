@@ -3,9 +3,12 @@
 // aviso de privacidad y tener su key.
 
 import * as vscode from 'vscode';
+import { sameModel } from '../backends/ollama';
 import { cleanProvider, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
+import { customModel } from '../setup/hardware';
 import type { LocalModelManager, Quality } from '../setup/localModel';
+import { formatBytes } from '../setup/ollamaInstall';
 import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
 import type { SetupAssistant } from './setup';
@@ -98,32 +101,90 @@ export async function setQuality(quality: Quality): Promise<void> {
 	await vscode.workspace.getConfiguration('inkfill.local').update('quality', quality, vscode.ConfigurationTarget.Global);
 }
 
-/** Alterna entre el modelo Rápido y el de Calidad. Si falta descargar el de Calidad, lo ofrece y no cambia nada. */
-export async function toggleQuality(
+/** Nombre del modelo elegido a mano en el ajuste inkfill.local.model; vacío si lo elige Inkfill. */
+export function getLocalModel(): string {
+	const model: unknown = vscode.workspace.getConfiguration('inkfill.local').get('model');
+	return typeof model === 'string' ? model.trim() : '';
+}
+
+/** Guarda el modelo elegido a mano; con un texto vacío, vuelve a elegirlo Inkfill. */
+export async function setLocalModel(name: string): Promise<void> {
+	await vscode.workspace.getConfiguration('inkfill.local')
+		.update('model', name === '' ? undefined : name, vscode.ConfigurationTarget.Global);
+}
+
+/** Vuelve a los modelos recomendados. Primero la calidad: al revés, se cargaría un momento el que no toca. */
+export async function useRecommended(quality: Quality): Promise<void> {
+	await setQuality(quality);
+	if (getLocalModel() !== '') {
+		await setLocalModel('');
+	}
+}
+
+/**
+ * Elige el modelo local: Rápido, Calidad o cualquiera de los descargados que sepa rellenar huecos. Si falta
+ * descargar el de Calidad, lo ofrece y no cambia nada.
+ */
+export async function selectModel(
 	localModel: LocalModelManager,
 	setup: SetupAssistant,
 	log: vscode.LogOutputChannel,
 ): Promise<void> {
-	const { quality } = localModel.recommendation;
-	if (quality === undefined) {
-		vscode.window.showInformationMessage(
-			vscode.l10n.t('Inkfill: this computer uses a single local model ({0}).', localModel.active.name),
-		);
-		return;
+	const { active, recommendation: { fast, quality } } = localModel;
+	const installed = await localModel.installed();
+	const describe = (name: string): string | undefined => (sameModel(name, active.name) ? vscode.l10n.t('Current') : undefined);
+	const apply = async (change: Promise<void>): Promise<void> => {
+		await change;
+		log.info(`Local model setting: ${getLocalModel() || getQuality()}`);
+		// Si el ajuste ya tenía ese valor, VS Code no avisa del cambio.
+		void localModel.refresh();
+	};
+	const items: MenuItem[] = [{
+		label: vscode.l10n.t('Fast ({0})', fast.label),
+		description: describe(fast.name),
+		detail: vscode.l10n.t('Recommended for this computer: {0}', fast.name),
+		run: () => apply(useRecommended('fast')),
+	}];
+	if (quality !== undefined) {
+		items.push({
+			label: vscode.l10n.t('Quality ({0})', quality.label),
+			description: describe(quality.name),
+			detail: vscode.l10n.t('Usually better suggestions, but slower: {0}', quality.name),
+			run: async () => {
+				if (await localModel.isMissing(quality)) {
+					await setup.offerQuality(quality);
+				} else if (await setup.acceptLicense(quality)) {
+					await apply(useRecommended('quality'));
+				}
+			},
+		});
 	}
-	// Se mira el modelo en uso y no el ajuste: puede decir Calidad y usarse el rápido porque falta descargarlo.
-	const next: Quality = localModel.active.name === quality.name ? 'fast' : 'quality';
-	if (next === 'quality' && await localModel.isMissing(quality)) {
-		await setup.offerQuality(quality);
-		return;
+	const others = (installed ?? []).filter(({ name, canFill }) => canFill
+		&& !sameModel(name, fast.name) && (quality === undefined || !sameModel(name, quality.name)));
+	if (others.length > 0) {
+		items.push({
+			label: vscode.l10n.t('Downloaded in Ollama'), kind: vscode.QuickPickItemKind.Separator, run: async () => {},
+		});
 	}
-	if (next === 'quality' && !(await setup.acceptLicense(quality))) {
-		return;
+	for (const { name, parameters, bytes } of others) {
+		items.push({
+			label: name,
+			description: describe(name),
+			detail: [parameters, formatBytes(bytes)].filter((part) => part !== undefined).join(' · '),
+			run: async () => {
+				if (await setup.acceptLicense(customModel(name, parameters))) {
+					await apply(setLocalModel(name));
+				}
+			},
+		});
 	}
-	await setQuality(next);
-	log.info(`Local model: ${next}`);
-	// Si el ajuste ya tenía ese valor, VS Code no avisa del cambio.
-	void localModel.refresh();
+	const picked = await vscode.window.showQuickPick(items, {
+		title: vscode.l10n.t('Inkfill: Local model'),
+		placeHolder: installed === undefined
+			? vscode.l10n.t('Ollama is not responding, so your other models are not listed.')
+			: vscode.l10n.t('Your Ollama models that can fill in code are listed too.'),
+	});
+	await picked?.run();
 }
 
 /** Qué hace cada proveedor con el código, para elegir con esa información a la vista. */
@@ -169,6 +230,14 @@ export async function selectProvider(apiKey: ApiKeyStore, privacy: Privacy, log:
 /** Opción del menú y lo que hace al elegirla. */
 interface MenuItem extends vscode.QuickPickItem {
 	run: () => Thenable<unknown>;
+}
+
+/** Modelo local en uso, por ejemplo "Fast (1.5B)" o el nombre del que se eligió a mano. */
+function describeModel({ active, recommendation: { fast, quality } }: LocalModelManager): string {
+	if (active.name === fast.name) {
+		return vscode.l10n.t('Fast ({0})', fast.label);
+	}
+	return active.name === quality?.name ? vscode.l10n.t('Quality ({0})', quality.label) : active.name;
 }
 
 /** Muestra el menú y ejecuta la opción elegida. */
@@ -222,18 +291,12 @@ export async function showMenu(
 		detail: vscode.l10n.t('Local suggests when you stop typing. In Cloud mode, only the shortcut (Alt+\\) asks for a suggestion.'),
 		run: () => toggleTrigger(log),
 	});
-	const { fast, quality } = localModel.recommendation;
-	if (quality !== undefined) {
-		const usesQuality = localModel.active.name === quality.name;
-		items.push({
-			label: `$(chip) ${vscode.l10n.t('Local model')}`,
-			description: usesQuality ? vscode.l10n.t('Quality ({0})', quality.label) : vscode.l10n.t('Fast ({0})', fast.label),
-			detail: usesQuality
-				? vscode.l10n.t('Switch to Fast ({0}): quicker suggestions.', fast.label)
-				: vscode.l10n.t('Switch to Quality ({0}): usually better suggestions, but slower.', quality.label),
-			run: () => toggleQuality(localModel, setup, log),
-		});
-	}
+	items.push({
+		label: `$(chip) ${vscode.l10n.t('Local model')}`,
+		description: describeModel(localModel),
+		detail: vscode.l10n.t('Choose the model that writes the local suggestions.'),
+		run: () => selectModel(localModel, setup, log),
+	});
 	items.push({
 		label: `$(tools) ${vscode.l10n.t('Set up Local')}`,
 		detail: vscode.l10n.t('Checks Ollama and the model, and offers to install or download what is missing.'),

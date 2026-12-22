@@ -19,8 +19,8 @@ import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
 import {
-	getMode, getProvider, getQuality, isEnabled, selectProvider, setEnabled, showMenu, switchToCloud, toggleMode,
-	toggleQuality,
+	getLocalModel, getMode, getProvider, getQuality, isEnabled, selectModel, selectProvider, setEnabled, showMenu,
+	switchToCloud, toggleMode,
 } from './ui/menu';
 import { Privacy } from './ui/privacy';
 import { SetupAssistant } from './ui/setup';
@@ -98,6 +98,10 @@ export function activate(context: vscode.ExtensionContext): void {
 				log.warn(`${model.name} needs its license accepted: using the Fast model`);
 				void setup.offerLicense(model);
 				break;
+			case 'custom-problem':
+				log.warn(`Cannot use ${model.name} (${event.problem}): using the recommended model`);
+				void setup.offerCustom(model, event.problem);
+				break;
 		}
 	};
 	const localModel: LocalModelManager = new LocalModelManager({
@@ -105,6 +109,7 @@ export function activate(context: vscode.ExtensionContext): void {
 		detect: detectHardware,
 		enabled: isEnabled,
 		quality: getQuality,
+		custom: getLocalModel,
 		licenseAccepted: (model) => setup.hasLicense(model),
 		onEvent: onLocalModel,
 		lifetime: lifetime.signal,
@@ -130,9 +135,9 @@ export function activate(context: vscode.ExtensionContext): void {
 		}),
 		vscode.commands.registerCommand('inkfill.toggleEnabled', () => setEnabled(!isEnabled(), log)),
 		vscode.commands.registerCommand('inkfill.toggleMode', () => toggleMode(apiKey, privacy, log)),
-		vscode.commands.registerCommand('inkfill.toggleQuality', async () => {
+		vscode.commands.registerCommand('inkfill.selectModel', async () => {
 			await modelChosen;
-			await toggleQuality(localModel, setup, log);
+			await selectModel(localModel, setup, log);
 		}),
 		vscode.commands.registerCommand('inkfill.selectProvider', () => selectProvider(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.setApiKey', () => apiKey.prompt(getProvider())),
@@ -189,7 +194,7 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (event.affectsConfiguration('inkfill.mode') || event.affectsConfiguration('inkfill.cloud.provider')) {
 				refreshMode();
 			}
-			if (event.affectsConfiguration('inkfill.local.quality')) {
+			if (event.affectsConfiguration('inkfill.local.quality') || event.affectsConfiguration('inkfill.local.model')) {
 				void localModel.refresh();
 			}
 		}),

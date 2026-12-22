@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OLLAMA_MODEL, OllamaBackend, OllamaError } from '../backends/ollama';
+import { OLLAMA_MODEL, OllamaBackend, OllamaError, sameModel } from '../backends/ollama';
 import type { OllamaErrorKind, PullProgress } from '../backends/ollama';
 import type { CompletionRequest } from '../backends/types';
 import { fakeFetch, json } from './helpers';
@@ -150,6 +150,41 @@ test('sabe si un modelo está descargado, sin distinguir mayúsculas', async () 
 	const ollama = new OllamaBackend({ fetchFn });
 	assert.equal(await ollama.hasModel('qwen:7b-q4_K_M', never), true);
 	assert.equal(await ollama.hasModel('qwen:7b', never), false);
+});
+
+test('lista los modelos y sabe cuáles rellenan huecos, sin más peticiones', async () => {
+	const { fetchFn, seen } = fakeOllama([], () => json(200, { models: [
+		{ name: 'a:1b', size: 5, details: { parameter_size: '1B' }, capabilities: ['completion', 'insert'] },
+		{ name: 'b:latest', size: 7, capabilities: ['completion'] },
+		null,
+		{ size: 1 },
+	] }));
+	assert.deepEqual(await new OllamaBackend({ fetchFn }).listModels(never), [
+		{ name: 'a:1b', parameters: '1B', bytes: 5, canFill: true },
+		{ name: 'b:latest', parameters: undefined, bytes: 7, canFill: false },
+	]);
+	assert.deepEqual(seen, ['/api/tags']);
+});
+
+test('si la lista no dice qué sabe hacer un modelo, lo pregunta enviando solo su nombre', async () => {
+	const bodies: Body[] = [];
+	const { fetchFn, seen } = fakeOllama([], (path, body) => {
+		if (path === '/api/tags') {
+			return json(200, { models: [{ name: 'a:1b', size: 5 }] });
+		}
+		bodies.push(body);
+		return json(200, { capabilities: ['completion', 'insert'] });
+	});
+	const [model] = await new OllamaBackend({ fetchFn }).listModels(never);
+	assert.equal(model.canFill, true);
+	assert.deepEqual(seen, ['/api/tags', '/api/show']);
+	assert.deepEqual(bodies, [{ model: 'a:1b' }]);
+});
+
+test('un nombre sin etiqueta es el mismo modelo con ":latest"', () => {
+	assert.equal(sameModel('Starcoder2', 'starcoder2:latest'), true);
+	assert.equal(sameModel('starcoder2', 'starcoder2:3b'), false);
+	assert.equal(sameModel('localhost:5000/modelo', 'localhost:5000/modelo:latest'), true);
 });
 
 test('una lista de modelos con otro formato es un error', async () => {

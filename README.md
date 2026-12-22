@@ -8,7 +8,7 @@ Extensión de VS Code para autocompletar código con IA (inteligencia artificial
 
 - **Sugerencias locales automáticas:** al dejar de escribir aparece una sugerencia en gris; Tab la acepta. También puedes pedirla con `Alt+\`. La genera un modelo que corre en tu propio equipo con [Ollama](https://ollama.com): tu código no sale de él.
 - **Asistente:** comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte. No hace nada sin que lo confirmes.
-- **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento.
+- **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento, o elegir otro que ya tengas en Ollama.
 - **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código solo se envía cuando pulsas `Alt+\`.
 - **Barra de estado:** indica el modo (local o nube), si el modelo está cargando, listo o con error, y cuánto tardó la última sugerencia. Un clic abre el menú.
 - **Precarga:** al abrir VS Code, el modelo se carga en memoria para que la primera sugerencia sea rápida.
@@ -33,6 +33,7 @@ Puedes repetir la comprobación con "Set up Local" en el menú. Si prefieres hac
 | NVIDIA de 8 GB o más | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
 | Mac con Apple Silicon | `qwen2.5-coder:1.5b-base-q8_0` (1,6 GB) | Con 16 GB o más, `qwen2.5-coder:7b-base-q4_K_M` (4,7 GB) |
 
+- **Otro modelo:** en el menú, "Local model" muestra también los que tengas en Ollama y sepan rellenar huecos (FIM, *Fill-In-the-Middle*). Si el que eliges no se puede usar, Inkfill avisa y sigue con el recomendado. Revisa su licencia: Inkfill solo avisa de la del Qwen2.5 de 3B.
 - **Licencia del 3B:** la Qwen Research License solo permite usarlo para investigación o evaluación; el uso comercial necesita permiso de Alibaba Cloud. Inkfill lo avisa antes de usarlo. Los demás modelos de la tabla tienen licencia Apache 2.0, sin ese límite.
 - **Velocidad:** en una laptop con una RTX 3060 de 6 GB, la mitad de las sugerencias tardó menos de 0,4 s con el Rápido y menos de 0,8 s con el 3B. En una prueba corta escribiendo código, el 3B subió a 1,2 s. A eso se suma la espera de 0,25 s al dejar de escribir.
 - **Sin probar:** solo hemos usado Inkfill en ese equipo, con WSL. Las demás filas salen del tamaño de cada modelo.
@@ -82,12 +83,13 @@ Al llegar a un límite, ese proveedor queda en pausa un minuto o hasta la hora q
 | `inkfill.enabled` | `true` | Activa o desactiva Inkfill. Desactivado, no hay sugerencias ni con `Alt+\`, y el modelo local sale de la memoria. Puedes desactivarlo solo en algunos lenguajes. |
 | `inkfill.trigger` | `auto` | Cuándo sugiere en modo local: `auto`, al dejar de escribir, o `manual`, solo con `Alt+\`. En Markdown y texto plano es `manual`; puedes cambiarlo por lenguaje. |
 | `inkfill.local.quality` | `fast` | Modelo local: `fast` (Rápido) o `quality` (Calidad), si tu equipo lo tiene. |
+| `inkfill.local.model` | vacío | Nombre de un modelo de Ollama para usarlo en lugar de los recomendados. Vacío: lo elige Inkfill. |
 | `inkfill.cloud.provider` | `cloudflare` | Proveedor que recibe tu código en modo nube: `cloudflare`, `gemini` u `openrouter`. |
 | `inkfill.cloud.models` | Gemma 4 26B y 31B gratuitas | Solo para OpenRouter: modelos, en orden de preferencia. Un modelo de pago se cobraría a tu cuenta. |
 | `inkfill.context.linesBefore` | 150 | Líneas antes del cursor que se envían al modelo (de 10 a 1000). |
 | `inkfill.context.linesAfter` | 50 | Líneas después del cursor que se envían al modelo (de 0 a 500). |
 
-`inkfill.mode`, `inkfill.local.quality`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
+`inkfill.mode`, `inkfill.local.quality`, `inkfill.local.model`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
 
 Si `Alt+\` no te resulta cómodo, cámbialo en los atajos de teclado (Ctrl+K Ctrl+S): busca "Trigger Inline Suggestion".
 

@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { InstalledModel } from '../backends/ollama';
 import { MODEL_CPU, MODEL_GPU, MODEL_MEDIUM } from '../setup/hardware';
 import type { Hardware } from '../setup/hardware';
 import { LocalModelManager } from '../setup/localModel';
@@ -10,12 +11,20 @@ import type { LocalModelOptions, Quality } from '../setup/localModel';
 const WITH_GPU: Hardware = { ramMiB: 16384, gpu: { name: 'NVIDIA', vramMiB: 6144 }, appleSilicon: false };
 const WITHOUT_GPU: Hardware = { ramMiB: 16384, appleSilicon: false };
 
+const INSTALLED: InstalledModel[] = [
+	{ name: 'starcoder2:3b', parameters: '3B', bytes: 1.7e9, canFill: true },
+	{ name: 'llama3.2:latest', parameters: '3.2B', bytes: 2e9, canFill: false },
+	{ name: 'qwen2.5-coder:3b-base-q4_K_M', parameters: '3.1B', bytes: 1.9e9, canFill: true },
+];
+
 /** Gestor con un Ollama falso que tiene descargados los modelos rápido y de Calidad. */
 function setup(over: {
 	hardware?: Hardware;
 	quality?: Quality;
-	licenseAccepted?: () => boolean;
+	licenseAccepted?: LocalModelOptions['licenseAccepted'];
+	onProblem?: (problem: string) => void;
 	enabled?: () => boolean;
+	custom?: () => string;
 	ollama?: Partial<LocalModelOptions['ollama']>;
 } = {}): {
 	manager: LocalModelManager;
@@ -31,6 +40,7 @@ function setup(over: {
 	const manager: LocalModelManager = new LocalModelManager({
 		ollama: {
 			hasModel: async () => true,
+			listModels: async () => INSTALLED,
 			preload: async () => { seen.push(`preload ${manager.active.label}`); },
 			unload: async (model) => { seen.push(`unload ${model}`); },
 			fitsInGpu: async () => true,
@@ -39,8 +49,12 @@ function setup(over: {
 		detect: async () => over.hardware ?? WITH_GPU,
 		enabled: over.enabled ?? (() => true),
 		quality: () => quality,
+		custom: over.custom ?? (() => ''),
 		licenseAccepted: over.licenseAccepted ?? (() => true),
 		onEvent: (event) => {
+			if (event.kind === 'custom-problem') {
+				over.onProblem?.(event.problem);
+			}
 			const extra = event.kind === 'ready' ? ` gpu=${event.fitsInGpu}` : '';
 			seen.push(`${event.kind} ${event.model.label}${extra}`);
 		},
@@ -217,4 +231,52 @@ test('al cerrar la extensión, una carga cortada no es un fallo', async () => {
 	setImmediate(() => lifetime.abort());
 	await settled;
 	assert.deepEqual(seen, ['loading 1.5B']);
+});
+
+test('un modelo elegido a mano sustituye a los recomendados, y al quitarlo vuelven', async () => {
+	let custom = 'starcoder2:3b';
+	const { manager, seen } = setup({ custom: () => custom, quality: 'quality' });
+	await manager.start();
+	await settle();
+	assert.equal(manager.active.name, 'starcoder2:3b');
+	assert.deepEqual(seen, ['loading 3B', 'preload 3B', 'ready 3B gpu=true']);
+	custom = '';
+	await manager.refresh();
+	assert.equal(manager.active, MODEL_MEDIUM);
+	assert.equal(seen[3], 'unload starcoder2:3b');
+});
+
+test('si el modelo elegido a mano no se puede usar, dice por qué y usa el recomendado', async () => {
+	for (const [custom, problem] of [['no-existe', 'missing'], ['llama3.2', 'cannot-fill']]) {
+		const problems: string[] = [];
+		const { manager } = setup({ custom: () => custom, onProblem: (text) => problems.push(text) });
+		await manager.start();
+		assert.equal(manager.active, MODEL_GPU);
+		assert.deepEqual(problems, [problem]);
+	}
+});
+
+test('la licencia también se comprueba en un modelo elegido a mano', async () => {
+	let accepted = false;
+	const problems: string[] = [];
+	const { manager } = setup({
+		custom: () => 'qwen2.5-coder:3b-base-q4_K_M',
+		licenseAccepted: (model) => accepted || model.restrictedLicense === undefined,
+		onProblem: (text) => problems.push(text),
+	});
+	await manager.start();
+	assert.equal(manager.active, MODEL_GPU);
+	assert.deepEqual(problems, ['license']);
+	accepted = true;
+	await manager.refresh();
+	assert.equal(manager.active.name, 'qwen2.5-coder:3b-base-q4_K_M');
+});
+
+test('si Ollama no responde, da por bueno el modelo elegido a mano', async () => {
+	const { manager } = setup({
+		custom: () => 'starcoder2:3b', ollama: { listModels: async () => { throw new Error('sin conexión'); } },
+	});
+	await manager.start();
+	assert.equal(manager.active.name, 'starcoder2:3b');
+	assert.equal(await manager.installed(), undefined);
 });

@@ -10,7 +10,7 @@ export interface LocalModel {
 	name: string;
 	/** Tamaño del modelo en parámetros, para mostrarlo en pocas letras. */
 	label: string;
-	/** Lo que ocupa la descarga. */
+	/** Lo que ocupa la descarga; vacío en un modelo elegido a mano, que ya está descargado. */
 	download: string;
 	/** Licencia que limita el uso: hay que avisar antes de usarlo. Los demás son Apache 2.0, sin ese límite. */
 	restrictedLicense?: { name: string; url: string };
@@ -19,14 +19,28 @@ export interface LocalModel {
 export const MODEL_SMALL: LocalModel = { name: 'qwen2.5-coder:0.5b-base', label: '0.5B', download: '531 MB' };
 export const MODEL_CPU: LocalModel = { name: 'qwen2.5-coder:1.5b-base', label: '1.5B', download: '986 MB' };
 export const MODEL_GPU: LocalModel = { name: 'qwen2.5-coder:1.5b-base-q8_0', label: '1.5B', download: '1.6 GB' };
-/** Su licencia solo permite usarlo para investigar o evaluar; el uso comercial necesita permiso de Alibaba Cloud. */
+/** Solo permite usar el modelo para investigar o evaluar; el uso comercial necesita permiso de Alibaba Cloud. */
+const QWEN_RESEARCH = { name: 'Qwen Research License', url: 'https://ollama.com/library/qwen2.5-coder:3b-base' };
 export const MODEL_MEDIUM: LocalModel = {
-	name: 'qwen2.5-coder:3b-base-q8_0',
-	label: '3B',
-	download: '3.3 GB',
-	restrictedLicense: { name: 'Qwen Research License', url: 'https://ollama.com/library/qwen2.5-coder:3b-base' },
+	name: 'qwen2.5-coder:3b-base-q8_0', label: '3B', download: '3.3 GB', restrictedLicense: QWEN_RESEARCH,
 };
 export const MODEL_LARGE: LocalModel = { name: 'qwen2.5-coder:7b-base-q4_K_M', label: '7B', download: '4.7 GB' };
+
+/**
+ * Un modelo elegido a mano. `parameters` es su tamaño según Ollama, si se sabe. Los de 3B de Qwen2.5 llevan el
+ * mismo aviso de licencia que el que recomienda Inkfill, sea cual sea la variante.
+ */
+export function customModel(name: string, parameters?: string): LocalModel {
+	const known = [MODEL_SMALL, MODEL_CPU, MODEL_GPU, MODEL_MEDIUM, MODEL_LARGE].find((model) => model.name === name);
+	if (known !== undefined) {
+		return known;
+	}
+	const model: LocalModel = { name, label: parameters ?? name.replace(/^.*\//, '').slice(0, 24), download: '' };
+	if (/(?:^|\/)qwen2\.5(?:-coder)?:3b/i.test(name)) {
+		model.restrictedLicense = QWEN_RESEARCH;
+	}
+	return model;
+}
 
 /** Memoria del equipo, en MiB (1 GiB = 1024 MiB). */
 export interface Hardware {
