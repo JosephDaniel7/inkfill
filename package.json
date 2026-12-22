@@ -59,6 +59,17 @@
     "onStartupFinished"
   ],
   "main": "./dist/extension.js",
+  "files": [
+    "dist/extension.js",
+    "l10n/bundle.l10n.*.json",
+    "media/icon.png",
+    "media/inkfill-icons.woff",
+    "package.nls.json",
+    "package.nls.*.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "l10n": "./l10n",
   "contributes": {
     "configuration": {
