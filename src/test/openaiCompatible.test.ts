@@ -79,6 +79,12 @@ test('convierte los códigos HTTP en errores con tipo', async () => {
 	}
 });
 
+test('no sigue redirecciones, que podrían llevar el código a otra dirección', async () => {
+	const fake = fakeFetch(() => json(307, {}));
+	await rejectsWith(run(fake.fn), 'bad-request');
+	assert.deepEqual(fake.calls.map(({ init }) => init.redirect), ['manual']);
+});
+
 test('los errores no incluyen la key', async () => {
 	const fake = fakeFetch(() => json(401, { error: { code: 401, message: 'Invalid key' } }));
 	const err = await rejectsWith(run(fake.fn), 'unauthorized');

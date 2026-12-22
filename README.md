@@ -10,7 +10,7 @@ Extensión de VS Code para autocompletar código con IA (inteligencia artificial
 - **Asistente:** comprueba Ollama y el modelo, y ofrece instalar o descargar lo que falte. No hace nada sin que lo confirmes.
 - **Modelo según tu equipo:** Inkfill elige uno por la memoria y la tarjeta gráfica. En algunos equipos puedes cambiar a Calidad, un modelo más grande y más lento, o elegir otro que ya tengas en Ollama.
 - **Contexto de otros archivos:** el modelo local también ve fragmentos de tus otras pestañas del mismo proyecto, para usar las funciones que ya tienes en vez de inventarlas.
-- **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código solo se envía cuando pulsas `Alt+\`.
+- **Modo nube opcional:** pide las sugerencias a un proveedor gratuito que tú eliges: Cloudflare, Google Gemini u OpenRouter. Viene apagado y solo se usa si lo activas y aceptas su aviso de privacidad. En este modo no hay sugerencias automáticas: tu código se envía cuando pulsas `Alt+\`. VS Code también puede volver a pedir una sugerencia si pasas el ratón por encima de la que ya se ve o la cambias con `Alt+]`.
 - **Barra de estado:** indica el modo (local o nube), si el modelo está cargando, listo o con error, y cuánto tardó la última sugerencia. Un clic abre el menú.
 - **Precarga:** al abrir VS Code, el modelo se carga en memoria para que la primera sugerencia sea rápida.
 
@@ -87,7 +87,10 @@ En modo nube, el menú y el texto de la barra al pasar el cursor muestran cómo 
 - **Google Gemini en Europa:** en el Espacio Económico Europeo, Suiza y el Reino Unido, Google exige un proyecto con facturación activa.
 - **OpenRouter:** con los modelos por defecto, el código llega a Google AI Studio que, según OpenRouter, guarda los datos 55 días y no entrena con ellos. Google recibe también un identificador de tu cuenta de OpenRouter convertido en un código (*hash*). Si cambias los modelos, revisa las condiciones de su proveedor.
 - **Inicio de sesión con OpenRouter:** el navegador vuelve a una dirección temporal que solo escucha en tu equipo y se cierra al terminar, o a los 5 minutos. A OpenRouter solo le llegan códigos temporales, esa dirección y el nombre "Inkfill", nunca tu código.
-- **Archivos que nunca se envían:** `.env`, `.env.*`, `*.env`, `*.pem`, `*.key` y claves SSH como `id_rsa` o `id_ed25519`. Se reconocen por el nombre: una clave escrita en otro archivo sí se enviaría.
+- **Archivos que nunca se envían:** se reconocen por el nombre, así que una clave escrita en otro archivo sí se enviaría.
+  - Variables de entorno: `.env` y sus variantes, como `.env.local`, `prod.env` o `.envrc`.
+  - Claves y certificados: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks` y otros parecidos, y claves SSH como `id_rsa` o `id_ed25519`.
+  - Contraseñas y tokens: `credentials` y `secrets` (también dentro de nombres como `app.secrets.yml`), `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, `kubeconfig`, `service-account.json`, `*.tfvars` y `*.tfstate`, entre otros.
 - **Solo local:** la opción "This project: Local only" del menú impide que el código de ese proyecto vaya a la nube o a un Ollama en otro equipo.
 
 ## Ajustes
@@ -106,7 +109,7 @@ En modo nube, el menú y el texto de la barra al pasar el cursor muestran cómo 
 | `inkfill.context.linesAfter` | 50 | Líneas después del cursor que se envían al modelo (de 0 a 500). |
 | `inkfill.context.otherFiles` | `auto` | Fragmentos de otras pestañas para el modelo local: `auto` (solo con una tarjeta gráfica compatible y Ollama en este equipo), `on` u `off`. |
 
-`inkfill.mode`, `inkfill.local.quality`, `inkfill.local.model`, `inkfill.cloud.provider` e `inkfill.cloud.models` solo se cambian en tus ajustes de usuario: así, un proyecto no puede activar la nube ni cambiar quién recibe tu código.
+Un proyecto solo puede cambiar `inkfill.enabled` e `inkfill.trigger`. Los demás solo valen en tus propios ajustes: así, un proyecto no puede activar la nube, cambiar quién recibe tu código ni ampliar lo que se envía.
 
 Si `Alt+\` no te resulta cómodo, cámbialo en los atajos de teclado (Ctrl+K Ctrl+S): busca "Trigger Inline Suggestion".
 

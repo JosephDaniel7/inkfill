@@ -100,6 +100,7 @@ async function exchange(code: string, verifier: string, signal: AbortSignal, fet
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
 			signal: AbortSignal.any([signal, AbortSignal.timeout(EXCHANGE_TIMEOUT_MS)]),
+			redirect: 'manual',
 		});
 	} catch (err) {
 		if (signal.aborted) {

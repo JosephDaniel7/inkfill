@@ -66,6 +66,7 @@ test('hace el recorrido completo y devuelve la key', async () => {
 
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/auth/keys');
+	assert.equal(calls[0].init.redirect, 'manual');
 	const body = JSON.parse(String(calls[0].init.body)) as Record<string, string>;
 	assert.deepEqual(Object.keys(body).sort(), ['code', 'code_challenge_method', 'code_verifier']);
 	assert.equal(body.code, 'codigo');

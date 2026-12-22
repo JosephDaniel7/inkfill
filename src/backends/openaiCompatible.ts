@@ -178,6 +178,8 @@ export class OpenAICompatibleBackend implements Backend {
 				},
 				body: JSON.stringify(this.requestBody(req, models)),
 				signal: combined,
+				// No sigue redirecciones: llevarían el código a una dirección que el usuario no eligió.
+				redirect: 'manual',
 			});
 		} catch (err) {
 			if (combined.aborted) {

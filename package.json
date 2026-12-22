@@ -119,6 +119,7 @@
           "default": 150,
           "minimum": 10,
           "maximum": 1000,
+          "scope": "application",
           "description": "Lines before the cursor sent to the model."
         },
         "inkfill.context.linesAfter": {
@@ -126,6 +127,7 @@
           "default": 50,
           "minimum": 0,
           "maximum": 500,
+          "scope": "application",
           "description": "Lines after the cursor sent to the model."
         },
         "inkfill.context.otherFiles": {
@@ -146,6 +148,7 @@
             "Never."
           ],
           "default": "auto",
+          "scope": "machine",
           "description": "Also give the local model fragments of the other files open in the same project, so it knows what is defined there. They are never sent to the cloud, and sensitive files are never used."
         }
       }
