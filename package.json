@@ -45,6 +45,24 @@
           "scope": "language-overridable",
           "description": "When suggestions appear. The shortcut (Alt+\\) always works. Markdown and plain text use manual by default; you can change it for each language."
         },
+        "inkfill.local.quality": {
+          "type": "string",
+          "enum": [
+            "fast",
+            "quality"
+          ],
+          "enumItemLabels": [
+            "Fast",
+            "Quality"
+          ],
+          "enumDescriptions": [
+            "The recommended model for this computer.",
+            "A larger model: usually better suggestions, but slower. Only on computers whose graphics card can run it."
+          ],
+          "default": "fast",
+          "scope": "application",
+          "description": "Local model used by Ollama. Inkfill picks each one from the memory of your computer and its graphics card."
+        },
         "inkfill.cloud.provider": {
           "type": "string",
           "enum": [
@@ -133,6 +151,11 @@
       {
         "command": "inkfill.toggleMode",
         "title": "Switch Between Local and Cloud",
+        "category": "Inkfill"
+      },
+      {
+        "command": "inkfill.toggleQuality",
+        "title": "Switch Local Model Between Fast and Quality",
         "category": "Inkfill"
       },
       {

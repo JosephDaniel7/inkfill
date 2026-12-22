@@ -1,10 +1,12 @@
-// Menú de Inkfill (clic en la barra de estado): cambio de modo, sugerencias automáticas y elección del
-// proveedor de nube. Guarda ajustes de usuario (inkfill.mode, inkfill.trigger e inkfill.cloud.provider);
-// para usar un proveedor hay que aceptar su aviso de privacidad y tener su key.
+// Menú de Inkfill (clic en la barra de estado): cambio de modo, sugerencias automáticas, modelo local y
+// proveedor de nube. Guarda ajustes de usuario (inkfill.*); para usar un proveedor hay que aceptar su
+// aviso de privacidad y tener su key.
 
 import * as vscode from 'vscode';
 import { cleanProvider, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
+import type { LocalModel } from '../setup/hardware';
+import type { LocalModelManager, Quality } from '../setup/localModel';
 import type { ApiKeyStore } from './apiKey';
 import type { Privacy } from './privacy';
 
@@ -24,6 +26,11 @@ export function getProvider(): ProviderId {
 /** Ajuste inkfill.trigger, que puede cambiar por lenguaje. Sin documento, el valor general. */
 export function getTrigger(document: vscode.TextDocument | null = null): Trigger {
 	return vscode.workspace.getConfiguration('inkfill', document).get('trigger') === 'manual' ? 'manual' : 'auto';
+}
+
+/** Ajuste inkfill.local.quality. Cualquier otro valor cuenta como Rápido. */
+export function getQuality(): Quality {
+	return vscode.workspace.getConfiguration('inkfill.local').get('quality') === 'quality' ? 'quality' : 'fast';
 }
 
 /** Muestra el aviso del proveedor si falta aceptarlo y pide su key si no hay. False si el usuario cancela. */
@@ -72,6 +79,37 @@ async function toggleTrigger(log: vscode.LogOutputChannel): Promise<void> {
 	log.info(`Trigger: ${trigger}`);
 }
 
+/** Avisa de que un modelo no está descargado y da el comando para descargarlo. */
+export function showMissingModel({ name, label, download }: LocalModel): void {
+	vscode.window.showWarningMessage(vscode.l10n.t(
+		'Inkfill: the Quality model ({0}, {1}) is not downloaded, so the Fast one is used. Download it with: ollama pull {2}',
+		label,
+		download,
+		name,
+	));
+}
+
+/** Alterna entre el modelo Rápido y el de Calidad. Si falta descargar el de Calidad, avisa y no cambia nada. */
+export async function toggleQuality(localModel: LocalModelManager, log: vscode.LogOutputChannel): Promise<void> {
+	const { quality } = localModel.recommendation;
+	if (quality === undefined) {
+		vscode.window.showInformationMessage(
+			vscode.l10n.t('Inkfill: this computer uses a single local model ({0}).', localModel.active.name),
+		);
+		return;
+	}
+	// Se mira el modelo en uso y no el ajuste: puede decir Calidad y usarse el rápido porque falta descargarlo.
+	const next: Quality = localModel.active.name === quality.name ? 'fast' : 'quality';
+	if (next === 'quality' && await localModel.isMissing(quality)) {
+		showMissingModel(quality);
+		return;
+	}
+	await vscode.workspace.getConfiguration('inkfill.local').update('quality', next, vscode.ConfigurationTarget.Global);
+	log.info(`Local model: ${next}`);
+	// Si el ajuste ya tenía ese valor, VS Code no avisa del cambio.
+	void localModel.refresh();
+}
+
 /** Qué hace cada proveedor con el código, para elegir con esa información a la vista. */
 function describeProvider(provider: ProviderId): string {
 	switch (provider) {
@@ -118,7 +156,12 @@ interface MenuItem extends vscode.QuickPickItem {
 }
 
 /** Muestra el menú y ejecuta la opción elegida. */
-export async function showMenu(apiKey: ApiKeyStore, privacy: Privacy, log: vscode.LogOutputChannel): Promise<void> {
+export async function showMenu(
+	apiKey: ApiKeyStore,
+	privacy: Privacy,
+	localModel: LocalModelManager,
+	log: vscode.LogOutputChannel,
+): Promise<void> {
 	const mode = getMode();
 	const provider = getProvider();
 	const { name } = PROVIDERS[provider];
@@ -150,6 +193,18 @@ export async function showMenu(apiKey: ApiKeyStore, privacy: Privacy, log: vscod
 		detail: vscode.l10n.t('Local suggests when you stop typing. In Cloud mode, only the shortcut (Alt+\\) asks for a suggestion.'),
 		run: () => toggleTrigger(log),
 	});
+	const { fast, quality } = localModel.recommendation;
+	if (quality !== undefined) {
+		const usesQuality = localModel.active.name === quality.name;
+		items.push({
+			label: `$(chip) ${vscode.l10n.t('Local model')}`,
+			description: usesQuality ? vscode.l10n.t('Quality ({0})', quality.label) : vscode.l10n.t('Fast ({0})', fast.label),
+			detail: usesQuality
+				? vscode.l10n.t('Switch to Fast ({0}): quicker suggestions.', fast.label)
+				: vscode.l10n.t('Switch to Quality ({0}): usually better suggestions, but slower.', quality.label),
+			run: () => toggleQuality(localModel, log),
+		});
+	}
 	items.push({
 		label: `$(server) ${vscode.l10n.t('Cloud provider: {0}', name)}`,
 		detail: describeProvider(provider),

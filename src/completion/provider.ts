@@ -2,7 +2,6 @@
 // dejar de escribir. El router decide si cada petición va a Local o a la Nube.
 
 import * as vscode from 'vscode';
-import { OLLAMA_MODEL } from '../backends/ollama';
 import type { CloudError } from '../backends/openaiCompatible';
 import { PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
@@ -29,6 +28,8 @@ export type RouteStateFn = (document: vscode.TextDocument) => Promise<RouteState
 export class InkfillCompletionProvider implements vscode.InlineCompletionItemProvider {
 	private readonly router: Router;
 	private readonly routeState: RouteStateFn;
+	/** Nombre del modelo local en uso. */
+	private readonly localModel: () => string;
 	private readonly status: InkfillStatusBar;
 	private readonly log: vscode.LogOutputChannel;
 	/** Sugerencias de Local ya generadas. Solo la usa el modo automático: Alt+\ siempre pide una nueva. */
@@ -36,9 +37,16 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 	/** Último fallo del modo automático, para no registrar el mismo en cada pausa. */
 	private lastAutoFailure: string | undefined;
 
-	constructor(router: Router, routeState: RouteStateFn, status: InkfillStatusBar, log: vscode.LogOutputChannel) {
+	constructor(
+		router: Router,
+		routeState: RouteStateFn,
+		localModel: () => string,
+		status: InkfillStatusBar,
+		log: vscode.LogOutputChannel,
+	) {
 		this.router = router;
 		this.routeState = routeState;
+		this.localModel = localModel;
 		this.status = status;
 		this.log = log;
 	}
@@ -74,7 +82,7 @@ export class InkfillCompletionProvider implements vscode.InlineCompletionItemPro
 			if (!allowed) {
 				return undefined;
 			}
-			const cached = this.cache.get({ model: OLLAMA_MODEL, prefix, suffix });
+			const cached = this.cache.get({ model: this.localModel(), prefix, suffix });
 			if (cached !== undefined) {
 				this.log.debug(`Suggestion reused from memory (${cached.length} chars)`);
 				return [inlineItem(cached, position)];

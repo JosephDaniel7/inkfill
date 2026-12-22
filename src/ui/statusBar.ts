@@ -4,10 +4,12 @@
 
 import * as vscode from 'vscode';
 import type { CloudError } from '../backends/openaiCompatible';
-import { OLLAMA_ENDPOINT, OLLAMA_MODEL, OllamaError } from '../backends/ollama';
+import { OLLAMA_ENDPOINT, OllamaError } from '../backends/ollama';
 import { OPENROUTER_PRIVACY_URL } from '../backends/openrouter';
 import { DEFAULT_PROVIDER, PROVIDERS } from '../backends/providers';
 import type { ProviderId } from '../backends/providers';
+import { MODEL_GPU } from '../setup/hardware';
+import type { LocalModel } from '../setup/hardware';
 import type { Mode } from './menu';
 
 /** Donde Google muestra si un proyecto necesita verificación o tiene otro problema. */
@@ -42,6 +44,9 @@ export class InkfillStatusBar implements vscode.Disposable {
 	private modeState: ModeState = {
 		mode: 'local', provider: DEFAULT_PROVIDER, localOnly: false, cloudReady: false,
 	};
+	/** Modelo local en uso y si parte de él corre en la CPU por falta de memoria en la gráfica. */
+	private model: LocalModel = MODEL_GPU;
+	private partlyOnCpu = false;
 	private phase: Phase = { kind: 'ready' };
 	private last: LastSuggestion | undefined;
 
@@ -64,10 +69,17 @@ export class InkfillStatusBar implements vscode.Disposable {
 		this.render();
 	}
 
+	/** Actualiza el modelo local que se muestra. */
+	setModel(model: LocalModel, partlyOnCpu = false): void {
+		this.model = model;
+		this.partlyOnCpu = partlyOnCpu;
+		this.render();
+	}
+
 	/** Cargando el modelo o generando una sugerencia. */
 	setBusy(reason: 'loading' | 'generating'): void {
 		const message = reason === 'loading'
-			? vscode.l10n.t('Inkfill: loading {0}…', OLLAMA_MODEL)
+			? vscode.l10n.t('Inkfill: loading {0}…', this.model.name)
 			: vscode.l10n.t('Inkfill: generating a suggestion…');
 		this.phase = { kind: 'busy', message };
 		this.render();
@@ -104,7 +116,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 
 	/** Error: el tooltip explica la causa. */
 	setError(err: unknown): void {
-		this.phase = { kind: 'error', message: describeError(err) };
+		this.phase = { kind: 'error', message: describeError(err, this.model) };
 		this.render();
 	}
 
@@ -117,8 +129,7 @@ export class InkfillStatusBar implements vscode.Disposable {
 		const { mode, localOnly, cloudReady } = this.modeState;
 		// Con "solo local", el código de este proyecto no va a la nube: la barra muestra Local.
 		const cloud = mode === 'cloud' && !localOnly;
-		// El tamaño del modelo local es fijo por ahora.
-		const label = cloud ? vscode.l10n.t('Cloud') : vscode.l10n.t('Local · {0}', '1.5B');
+		const label = cloud ? vscode.l10n.t('Cloud') : vscode.l10n.t('Local · {0}', this.model.label);
 		const lines: string[] = [];
 		let icon = cloud ? '$(cloud)' : '$(vm)';
 		let background: vscode.ThemeColor | undefined;
@@ -145,7 +156,10 @@ export class InkfillStatusBar implements vscode.Disposable {
 					icon = '$(warning)';
 					background = new vscode.ThemeColor('statusBarItem.warningBackground');
 				}
-				lines.push(describeMode(this.modeState));
+				lines.push(describeMode(this.modeState, this.model));
+				if (!cloud && this.partlyOnCpu) {
+					lines.push(vscode.l10n.t('The model does not fit in the graphics card, so suggestions are slower.'));
+				}
 				if (phase.note !== undefined) {
 					lines.push(phase.note);
 				}
@@ -162,9 +176,9 @@ export class InkfillStatusBar implements vscode.Disposable {
 }
 
 /** Primera línea del tooltip en reposo: de dónde salen las sugerencias. */
-function describeMode({ mode, provider, localOnly, cloudReady }: ModeState): string {
+function describeMode({ mode, provider, localOnly, cloudReady }: ModeState, model: LocalModel): string {
 	if (mode === 'local') {
-		return vscode.l10n.t('Inkfill: Local (Ollama, {0})', OLLAMA_MODEL);
+		return vscode.l10n.t('Inkfill: Local (Ollama, {0})', model.name);
 	}
 	if (localOnly) {
 		return vscode.l10n.t('Inkfill: Local. This project is set to Local only, so its code is never sent to the cloud.');
@@ -209,13 +223,13 @@ function describeCloudError(provider: ProviderId, err: CloudError): string {
 }
 
 /** Mensaje para cada tipo de error. Nunca incluye código del usuario. */
-function describeError(err: unknown): string {
+function describeError(err: unknown, model: LocalModel): string {
 	if (err instanceof OllamaError) {
 		switch (err.kind) {
 			case 'unreachable':
 				return vscode.l10n.t("Can't reach Ollama at {0}. Is it running? Try: ollama serve", OLLAMA_ENDPOINT);
 			case 'model-not-found':
-				return vscode.l10n.t('Ollama does not have the model {0}. Download it with: ollama pull {0}', OLLAMA_MODEL);
+				return vscode.l10n.t('Ollama does not have the model {0}. Download it with: ollama pull {0}', model.name);
 			case 'http':
 			case 'bad-response':
 				return vscode.l10n.t('Ollama returned an unexpected response ({0}).', err.message);

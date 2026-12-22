@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { CloudflareBackend } from './backends/cloudflare';
 import { GeminiBackend } from './backends/gemini';
 import { CloudError } from './backends/openaiCompatible';
-import { OLLAMA_MODEL, OllamaBackend } from './backends/ollama';
+import { OllamaBackend } from './backends/ollama';
 import { cleanModelList, OpenRouterBackend } from './backends/openrouter';
 import type { ProviderId } from './backends/providers';
 import { SimulatedFailureBackend } from './backends/simulated';
@@ -13,9 +13,14 @@ import { InkfillCompletionProvider } from './completion/provider';
 import { isSensitiveFile } from './completion/sensitive';
 import { Router } from './router';
 import type { RouteState } from './router';
+import { detectHardware } from './setup/hardware';
+import { LocalModelManager } from './setup/localModel';
+import type { LocalModelEvent } from './setup/localModel';
 import { ApiKeyStore } from './ui/apiKey';
 import { createLog, describeForLog } from './ui/log';
-import { getMode, getProvider, selectProvider, showMenu, toggleMode } from './ui/menu';
+import {
+	getMode, getProvider, getQuality, selectProvider, showMenu, showMissingModel, toggleMode, toggleQuality,
+} from './ui/menu';
 import { Privacy } from './ui/privacy';
 import { InkfillStatusBar } from './ui/statusBar';
 
@@ -24,10 +29,12 @@ export function activate(context: vscode.ExtensionContext): void {
 	const status = new InkfillStatusBar();
 	const apiKey = new ApiKeyStore(context.secrets, log);
 	const privacy = new Privacy(context.globalState, context.workspaceState, log);
-	context.subscriptions.push(log, status, privacy);
+	// Al cerrar la extensión se cortan las peticiones que no dependen de una sugerencia, como cargar el modelo.
+	const lifetime = new AbortController();
+	context.subscriptions.push(log, status, privacy, { dispose: () => lifetime.abort() });
 
 	// Backends: Ollama en esta máquina y un proveedor de nube. El router elige en cada petición.
-	const ollama = new OllamaBackend();
+	const ollama = new OllamaBackend({ model: () => localModel.active.name, lifetime: lifetime.signal });
 	// Las credenciales y los ajustes se leen en cada petición: un cambio vale para la siguiente.
 	const clouds: Record<ProviderId, Backend> = {
 		cloudflare: new CloudflareBackend({
@@ -50,10 +57,55 @@ export function activate(context: vscode.ExtensionContext): void {
 		: undefined;
 	const router = new Router(ollama, simulated ?? clouds);
 
+	// Modelo local: se elige según el equipo y el ajuste, y se carga al arrancar para que la primera sugerencia
+	// sea rápida. En Nube también se carga, porque Local es el respaldo, pero la barra no lo muestra.
+	let showsLoading = false;
+	const onLocalModel = (event: LocalModelEvent): void => {
+		const { model } = event;
+		switch (event.kind) {
+			case 'loading':
+				log.info(`Loading ${model.name}`);
+				status.setModel(model);
+				showsLoading = getMode() === 'local' || privacy.localOnly;
+				if (showsLoading) {
+					status.setBusy('loading');
+				}
+				break;
+			case 'ready':
+				log.info(`Model ready in ${event.ms} ms`);
+				if (event.fitsInGpu === false) {
+					log.warn(`${model.name} does not fit in the graphics card: part of it runs on the CPU`);
+				}
+				status.setModel(model, event.fitsInGpu === false);
+				if (showsLoading) {
+					status.setReady();
+				}
+				break;
+			case 'failed':
+				log.error(`Cannot load ${model.name}: ${describeForLog(event.err)}`);
+				if (showsLoading) {
+					status.setError(event.err);
+				}
+				break;
+			case 'missing':
+				log.warn(`${model.name} is not downloaded: using the Fast model`);
+				showMissingModel(model);
+				break;
+		}
+	};
+	const localModel: LocalModelManager = new LocalModelManager({
+		ollama, detect: detectHardware, quality: getQuality, onEvent: onLocalModel, lifetime: lifetime.signal,
+	});
+	const modelChosen = localModel.start();
+
 	// Comandos del menú; también se pueden usar desde la paleta de comandos.
 	context.subscriptions.push(
-		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, log)),
+		vscode.commands.registerCommand('inkfill.showMenu', () => showMenu(apiKey, privacy, localModel, log)),
 		vscode.commands.registerCommand('inkfill.toggleMode', () => toggleMode(apiKey, privacy, log)),
+		vscode.commands.registerCommand('inkfill.toggleQuality', async () => {
+			await modelChosen;
+			await toggleQuality(localModel, log);
+		}),
 		vscode.commands.registerCommand('inkfill.selectProvider', () => selectProvider(apiKey, privacy, log)),
 		vscode.commands.registerCommand('inkfill.setApiKey', () => apiKey.prompt(getProvider())),
 		vscode.commands.registerCommand('inkfill.removeApiKey', () => apiKey.remove(getProvider())),
@@ -101,6 +153,9 @@ export function activate(context: vscode.ExtensionContext): void {
 			if (event.affectsConfiguration('inkfill.mode') || event.affectsConfiguration('inkfill.cloud.provider')) {
 				refreshMode();
 			}
+			if (event.affectsConfiguration('inkfill.local.quality')) {
+				void localModel.refresh();
+			}
 		}),
 		privacy.onDidChange(refreshMode),
 		apiKey.onDidChange(refreshMode),
@@ -109,6 +164,8 @@ export function activate(context: vscode.ExtensionContext): void {
 	// Lo que decide la ruta de cada petición: modo, aviso, "solo local", archivo sensible y key.
 	// El proveedor se lee una sola vez: el aviso y la key que se comprueban son siempre los suyos.
 	const routeState = async (document: vscode.TextDocument): Promise<RouteState> => {
+		// Al arrancar, espera a saber qué modelo toca, para no cargar otro. Después no espera nada.
+		await modelChosen;
 		const provider = getProvider();
 		return {
 			mode: getMode(),
@@ -124,37 +181,8 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		vscode.languages.registerInlineCompletionItemProvider(
 			[{ scheme: 'file' }, { scheme: 'untitled' }],
-			new InkfillCompletionProvider(router, routeState, status, log),
+			new InkfillCompletionProvider(router, routeState, () => localModel.active.name, status, log),
 		),
-	);
-
-	// Precarga: carga el modelo local en la GPU al arrancar para que la primera sugerencia sea rápida.
-	// En Nube también se hace, porque Local es el respaldo, pero la barra no la muestra y un fallo
-	// solo se registra. Se cancela si la extensión se desactiva antes de terminar.
-	const preload = new AbortController();
-	context.subscriptions.push({ dispose: () => preload.abort() });
-	const quiet = getMode() === 'cloud' && !privacy.localOnly;
-	if (!quiet) {
-		status.setBusy('loading');
-	}
-	log.info(`Preloading ${OLLAMA_MODEL}`);
-	const started = Date.now();
-	ollama.preload(preload.signal).then(
-		() => {
-			if (!quiet) {
-				status.setReady();
-			}
-			log.info(`Model ready in ${Date.now() - started} ms`);
-		},
-		(err: unknown) => {
-			if (preload.signal.aborted) {
-				return;
-			}
-			log.error(`Preload failed: ${describeForLog(err)}`);
-			if (!quiet) {
-				status.setError(err);
-			}
-		},
 	);
 }
 
