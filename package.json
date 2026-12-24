@@ -2,14 +2,14 @@
   "name": "inkfill",
   "displayName": "%displayName%",
   "description": "%description%",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "josephdaniel7",
   "preview": true,
   "license": "MIT",
   "icon": "media/icon.png",
   "galleryBanner": {
-    "color": "#2338d8",
-    "theme": "dark"
+    "color": "#dcf7f3",
+    "theme": "light"
   },
   "homepage": "https://github.com/JosephDaniel7/inkfill#readme",
   "repository": {

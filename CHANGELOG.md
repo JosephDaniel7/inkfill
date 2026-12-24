@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 - 2026-12-24
+
+- The background of the Marketplace page no longer hides the icon.
+
 ## 0.1.0 - 2026-12-24
 
 First version.
